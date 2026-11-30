@@ -104,9 +104,7 @@ describe('dbMapper high priority utils', () => {
         Simple: {
           Subject: { Data: 'Subject line' },
           Body: {
-            Html: {
-              Data: '<p>Hello</p><p><a href="{{amazonSESUnsubscribeUrl}}">Disiscriviti</a></p>',
-            },
+            Html: { Data: '<p>Hello</p>' },
             Text: { Data: 'Hello' },
           },
           Headers: [{ Name: 'X-Test', Value: 'value' }],
@@ -117,9 +115,7 @@ describe('dbMapper high priority utils', () => {
     });
   });
 
-  it('inserts the unsubscribe link before the closing body tag and does not duplicate it', () => {
-    const html =
-      '<html><body><p>Hello</p><p><a href="{{amazonSESUnsubscribeUrl}}">Disiscriviti</a></p></body></html>';
+  it('passes raw HTML through without adding an unsubscribe link', () => {
     const input = makeEmailStatusHistoryItem({
       content: {
         from: { email: 'sender@example.com' },
@@ -131,18 +127,9 @@ describe('dbMapper high priority utils', () => {
       },
     });
 
-    const firstResult = mapDbHighPriorityItemToSesModel(input);
-
-    expect(firstResult.Content?.Simple?.Body?.Html?.Data).toBe(html);
     expect(
-      mapDbHighPriorityItemToSesModel({
-        ...input,
-        content: {
-          ...input.content,
-          body: { html, text: 'Hello' },
-        },
-      }).Content?.Simple?.Body?.Html?.Data,
-    ).toBe(html);
+      mapDbHighPriorityItemToSesModel(input).Content?.Simple?.Body?.Html?.Data,
+    ).toBe('<html><body><p>Hello</p></body></html>');
   });
 
   it('rejects a high priority dry-run item with non-simulator recipient', () => {

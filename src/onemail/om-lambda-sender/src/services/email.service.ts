@@ -9,6 +9,7 @@ import {
 } from '#utils/dbMapper';
 import {
   BulkEmailStatus,
+  ListManagementOptions,
   SendBulkEmailCommand,
   SendEmailCommand,
 } from '@aws-sdk/client-sesv2';
@@ -20,16 +21,16 @@ import { BulkSendResult } from '../types/bulkSendResult.type.js';
 export const sendHighPriorityEmail = async (
   input: EmailStatusHistoryItem,
 ): Promise<string | undefined> => {
+  // used to determine the campaign subscription options (if any)
+  const listManagementOptions = getListManagementOptions(input);
+  // attach attachments to the email
   const attachmentBytes = await fetchAttachments([input]);
   //1. from dynamodb to ses model
-  const sesInput = {
-    ...mapDbHighPriorityItemToSesModel(input, attachmentBytes),
-    ListManagementOptions: {
-      ContactListName: env.ses.contactListName,
-      // TopicName: env.ses.contactListTopicName,
-      TopicName: 'newsletter',
-    },
-  };
+  const sesInput = mapDbHighPriorityItemToSesModel(
+    input,
+    attachmentBytes,
+    listManagementOptions,
+  );
 
   //2. send email with ses connector
   //const command = new SendEmailCommand(sesInput);
@@ -45,6 +46,12 @@ export const sendHighPriorityEmail = async (
 export const sendLowPriorityEmail = async (
   items: EmailStatusHistoryItem[],
 ): Promise<BulkSendResult> => {
+  if (items.some((item) => item.subscriptionTopicName !== undefined)) {
+    throw new Error(
+      'Campaign emails with a subscription topic must use the high-priority SendEmail path.',
+    );
+  }
+
   const attachmentBytes = await fetchAttachments(items);
   //1. from dynamodb to ses model
   const sesInput = mapDbLowPriorityItemToSesModel(items, attachmentBytes);
@@ -70,6 +77,45 @@ export const sendLowPriorityEmail = async (
 
   return result;
 };
+
+// Retrieves the list management options for a campaign email, if applicable. And validate them
+function getListManagementOptions(
+  item: EmailStatusHistoryItem,
+): ListManagementOptions | undefined {
+  const topicName = item.subscriptionTopicName;
+  // if no subscription topic is specified, ignore list management for this email
+  if (topicName === undefined) return undefined;
+
+  if (!topicName.trim()) {
+    throw new Error('Campaign subscription topic name cannot be empty.');
+  }
+  // campaign emails must use a SES template
+  if (!item.content.template) {
+    throw new Error(
+      'Campaign emails must use a SES template and not raw HTML.',
+    );
+  }
+  // if topic name is specified into DB, validate that list management is enabled and correctly configured
+  if (
+    !env.ses.contactListEnabled ||
+    !env.ses.contactListName ||
+    !env.ses.contactListTopicName
+  ) {
+    throw new Error(
+      'Campaign email subscription management is not enabled in this environment.',
+    );
+  }
+  if (topicName !== env.ses.contactListTopicName) {
+    throw new Error(
+      `Campaign subscription topic '${topicName}' is not enabled in this environment.`,
+    );
+  }
+
+  return {
+    ContactListName: env.ses.contactListName,
+    TopicName: topicName,
+  };
+}
 
 const fetchAttachments = async (
   items: EmailStatusHistoryItem[],

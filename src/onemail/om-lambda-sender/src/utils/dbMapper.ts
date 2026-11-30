@@ -6,6 +6,7 @@ import {
   Body,
   BulkEmailEntry,
   EmailContent,
+  ListManagementOptions,
   SendBulkEmailCommandInput,
   SendEmailCommandInput,
 } from '@aws-sdk/client-sesv2';
@@ -15,6 +16,7 @@ import { formatEmailAddress, SES_SIMULATOR } from 'om-common/utils';
 export function mapDbHighPriorityItemToSesModel(
   item: EmailStatusHistoryItem,
   attachmentBytes?: AttachmentBytesByKey,
+  listManagementOptions?: ListManagementOptions,
 ): SendEmailCommandInput {
   const { content } = item;
 
@@ -37,7 +39,7 @@ export function mapDbHighPriorityItemToSesModel(
   } else if (content.body) {
     const simpleBodyContent: Body = {};
     simpleBodyContent.Html = {
-      Data: appendUnsubscribeLink(content.body.html),
+      Data: content.body.html,
     };
     if (content.body.text) {
       simpleBodyContent.Text = { Data: content.body.text };
@@ -59,22 +61,12 @@ export function mapDbHighPriorityItemToSesModel(
     Content: content_obj,
     TenantName: item.tenantName,
     ConfigurationSetName: item.configSetName,
+    ...(listManagementOptions && {
+      ListManagementOptions: listManagementOptions,
+    }),
   };
 
   return input;
-}
-
-function appendUnsubscribeLink(html: string): string {
-  const unsubscribePlaceholder = '{{amazonSESUnsubscribeUrl}}';
-  if (html.includes(unsubscribePlaceholder)) return html;
-
-  const unsubscribeLink = `<p><a href="${unsubscribePlaceholder}">Disiscriviti</a></p>`;
-  const closingBodyTag = /<\/body\s*>/i;
-  if (closingBodyTag.test(html)) {
-    return html.replace(closingBodyTag, (tag) => `${unsubscribeLink}${tag}`);
-  }
-
-  return `${html}${unsubscribeLink}`;
 }
 
 export function mapDbLowPriorityItemToSesModel(
