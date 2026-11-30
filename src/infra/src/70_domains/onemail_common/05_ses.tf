@@ -5,12 +5,13 @@ resource "aws_sesv2_tenant" "tenants" {
 }
 
 resource "aws_sesv2_contact_list" "main" {
-  contact_list_name = local.ses_contact_list_name
+  count             = var.ses_subscription_management.enabled ? 1 : 0
+  contact_list_name = var.ses_subscription_management.contact_list_name
 
   topic {
-    topic_name                  = "campagna-test"
-    display_name                = "campagna test"
-    description                 = "Subscription preferences for campagna-test"
+    topic_name                  = var.ses_subscription_management.topic_name
+    display_name                = var.ses_subscription_management.topic_display_name
+    description                 = var.ses_subscription_management.topic_description
     default_subscription_status = "OPT_IN"
   }
 }

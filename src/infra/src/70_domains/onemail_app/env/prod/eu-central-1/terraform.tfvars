@@ -10,6 +10,12 @@ excluded_domains_regex            = "^[^@\\s]+@(?:(?:pec|cert)\\.[^@\\s]+|legalm
 ses_multi_region_endpoint_enabled = true
 ses_regions                       = ["eu-south-1", "eu-central-1"]
 
+ses_subscription_management = {
+  enabled           = false
+  contact_list_name = "onemail-contact-list"
+  topic_name        = "it-wallet"
+}
+
 # API Gateway
 api_gateway_deployment_version = "1.0.0"
 api_gateway_usage_plan_throttle = {

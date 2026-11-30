@@ -7,6 +7,14 @@ location       = "eu-south"
 location_short = "eus1"
 aws_region     = "eu-south-1"
 
+ses_subscription_management = {
+  enabled            = true
+  contact_list_name  = "onemail-contact-list"
+  topic_name         = "it-wallet"
+  topic_display_name = "Aggiornamenti IT Wallet"
+  topic_description  = "Aggiornamenti e comunicazioni relative a IT Wallet"
+}
+
 template_github_oidc_subject_prefix = "repo:pagopa@57742367/onemail-template@1416789213"
 
 # DynamoDB configuration for uat

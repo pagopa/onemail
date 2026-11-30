@@ -105,6 +105,21 @@ variable "ses_multi_region_endpoint_enabled" {
   default     = false
 }
 
+# Subset of the variable in onemail_common: keep enabled, contact_list_name and topic_name in sync (and their tfvars).
+variable "ses_subscription_management" {
+  type = object({
+    enabled           = bool
+    contact_list_name = string
+    topic_name        = string
+  })
+  description = "SES contact list and campaign topic configuration passed to the sender, enabled or disabled together."
+
+  validation {
+    condition     = !var.ses_subscription_management.enabled || length(trimspace(var.ses_subscription_management.topic_name)) > 0
+    error_message = "The SES contact list topic name must not be empty when subscription management is enabled."
+  }
+}
+
 variable "ses_regions" {
   type        = list(string)
   description = "SES regions whose identities, templates, and configuration sets may be used by sender requests."
