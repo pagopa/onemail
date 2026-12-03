@@ -1,5 +1,11 @@
 # infra-domains-onemail-monitoring
 
+## 1.14.3
+
+### Patch Changes
+
+- 4745d93: remove action hb and max retry sb
+
 ## 1.14.2
 
 ### Patch Changes
