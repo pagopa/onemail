@@ -23,6 +23,7 @@ data "aws_iam_policy_document" "sender_policy" {
     resources = var.env != "dev" ? distinct(flatten([
       for region in local.ses_authorization_regions : concat(
         ["arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:template/*"],
+        var.ses_subscription_management.enabled ? ["arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:contact-list/${var.ses_subscription_management.contact_list_name}"] : [],
         [for tenant in values(local.tenants) : "arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:identity/${tenant.domain}"],
         [for tenant in values(local.tenants) : "arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:configuration-set/${tenant.configuration_set_name}"]
       )
