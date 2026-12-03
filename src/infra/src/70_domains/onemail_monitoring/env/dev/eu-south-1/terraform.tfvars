@@ -275,6 +275,7 @@ config_set_processor_metric_math_alarm_config = {
     threshold           = 2
     metric_name         = "EmailHardBounce"
     period              = 300
+    actions_enabled     = false
     treat_missing_data  = "notBreaching"
   }
   email_complaint = {
@@ -315,6 +316,7 @@ config_set_processor_metric_math_alarm_config = {
     threshold           = 3
     metric_name         = "HighPriorityMaxRetriesReached"
     period              = 300
+    actions_enabled     = false
     treat_missing_data  = "notBreaching"
   }
   low_priority_max_retries_reached = {
