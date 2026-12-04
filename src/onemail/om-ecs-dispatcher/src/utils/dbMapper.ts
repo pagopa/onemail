@@ -143,9 +143,9 @@ export function mapEmailTransactionalToDbItem(
     configSetName: tenantConfiguration.configSetName,
     tenantName: tenantConfiguration.tenantName,
     //! TODO: remove
-    // TEMPORARY: UAT-only test of SES subscription management. Remove after testing.
-    ...(env.server.environment === APP_ENV_VALUES.uat &&
-    tenantConfiguration.tenantName === 'oml-u-tenant-onemail'
+    // TEMPORARY: PROD-only test of SES subscription management. Remove after testing.
+    ...(env.server.environment === APP_ENV_VALUES.production &&
+    tenantConfiguration.tenantName === 'oml-p-tenant-news-ioapp'
       ? { subscriptionTopicName: 'it-wallet' }
       : {}),
   };

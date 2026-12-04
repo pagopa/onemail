@@ -9,7 +9,7 @@ aws_region             = "eu-central-1"
 ses_deed_parent_region = "eu-south-1"
 
 ses_subscription_management = {
-  enabled            = false
+  enabled            = true
   contact_list_name  = "onemail-contact-list"
   topic_name         = "it-wallet"
   topic_display_name = "Aggiornamenti IT Wallet"
