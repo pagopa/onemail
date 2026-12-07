@@ -13,7 +13,6 @@ import {
   findEmailByProviderMessageId,
   updateEmailStatus,
 } from '#repositories/email.repository';
-import { handleSoftBounceRetry } from '#services/bounceRetry.service';
 import {
   CapitalizedNonRetryableTransientSubTypes,
   CapitalizedSesBounceType,
@@ -175,31 +174,27 @@ const handleBounce = async (
         },
       },
     ]);
-  } else if (bounceStatus === EmailStatus.NonRetryableSoftBounce) {
+  } else {
+    // SES already retries transient failures, so every soft bounce is final and never rescheduled
     await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
       {
         timestamp: event.bounce.timestamp,
-        status: EmailStatus.NonRetryableSoftBounce,
+        status: bounceStatus,
         reason: event.bounce.bounceSubType,
       },
     ]);
     publishMetrics([
       {
-        name: ConfigSetProcessorMetricName.EmailNonRetryableSoftBounce,
+        name:
+          bounceStatus === EmailStatus.NonRetryableSoftBounce
+            ? ConfigSetProcessorMetricName.EmailNonRetryableSoftBounce
+            : ConfigSetProcessorMetricName.EmailSoftBounce,
         dimensions: {
           tenantName: emailRecord.tenantName,
           clientId: emailRecord.clientId,
         },
       },
     ]);
-  } else {
-    // Soft bounce (Undetermined or retryable Transient)
-    // Metrics published inside handleSoftBounceRetry to differentiate between different retry types
-    await handleSoftBounceRetry(
-      emailRecord,
-      event.bounce.timestamp,
-      event.bounce.bounceSubType,
-    );
   }
 };
 

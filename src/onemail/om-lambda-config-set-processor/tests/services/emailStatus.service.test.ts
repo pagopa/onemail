@@ -20,7 +20,6 @@ import {
 
 const findEmailByProviderMessageId = vi.hoisted(() => vi.fn());
 const updateEmailStatus = vi.hoisted(() => vi.fn());
-const handleSoftBounceRetry = vi.hoisted(() => vi.fn());
 const publishMetrics = vi.hoisted(() => vi.fn());
 const addToBlacklist = vi.hoisted(() => vi.fn());
 
@@ -31,9 +30,6 @@ vi.mock('#repositories/email.repository', () => ({
 vi.mock('#repositories/blacklist.repository', () => ({
   addToBlacklist,
 }));
-vi.mock('#services/bounceRetry.service', () => ({
-  handleSoftBounceRetry,
-}));
 vi.mock('om-common/repositories', () => ({
   ConfigSetProcessorMetricName: {
     InvalidRecord: 'InvalidRecord',
@@ -42,6 +38,7 @@ vi.mock('om-common/repositories', () => ({
     EmailDelivered: 'EmailDelivered',
     EmailHardBounce: 'EmailHardBounce',
     EmailNonRetryableSoftBounce: 'EmailNonRetryableSoftBounce',
+    EmailSoftBounce: 'EmailSoftBounce',
     EmailComplaint: 'EmailComplaint',
     EmailRejected: 'EmailRejected',
     EmailRenderingFailure: 'EmailRenderingFailure',
@@ -167,7 +164,6 @@ describe('emailStatus.service max internal attempts', () => {
         dimensions: { tenantName: email.tenantName, clientId: email.clientId },
       },
     ]);
-    expect(handleSoftBounceRetry).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -340,78 +336,55 @@ describe('emailStatus.service delivery flow', () => {
 });
 
 describe('emailStatus.service bounce flow', () => {
-  it('delegates transient bounce to handleSoftBounceRetry', async () => {
-    const email = makeEmailStatusHistoryItem({
-      status: EmailStatus.Dispatched,
-    });
-    findEmailByProviderMessageId.mockResolvedValue(email);
-
-    await sqsEventHandler(
-      makeQueueRecord(
-        makeBounceEvent(
-          'ses-msg-1',
-          CapitalizedSesBounceType.Transient,
-          CapitalizedSesBounceSubType.MailboxFull,
-          '2025-06-01T12:00:00Z',
-        ),
-      ),
-    );
-
-    expect(handleSoftBounceRetry).toHaveBeenCalledWith(
-      email,
-      '2025-06-01T12:00:00Z',
+  it.each([
+    [
+      CapitalizedSesBounceType.Transient,
       CapitalizedSesBounceSubType.MailboxFull,
-    );
-    expect(updateEmailStatus).not.toHaveBeenCalled();
-  });
-
-  it('delegates transient General bounce to handleSoftBounceRetry', async () => {
-    const email = makeEmailStatusHistoryItem({
-      status: EmailStatus.Dispatched,
-    });
-    findEmailByProviderMessageId.mockResolvedValue(email);
-
-    await sqsEventHandler(
-      makeQueueRecord(
-        makeBounceEvent(
-          'ses-msg-1',
-          CapitalizedSesBounceType.Transient,
-          CapitalizedSesBounceSubType.General,
-          '2025-06-01T12:00:00Z',
-        ),
-      ),
-    );
-
-    expect(handleSoftBounceRetry).toHaveBeenCalledWith(
-      email,
-      '2025-06-01T12:00:00Z',
-      CapitalizedSesBounceSubType.General,
-    );
-    expect(updateEmailStatus).not.toHaveBeenCalled();
-  });
-
-  it('delegates undetermined bounce to handleSoftBounceRetry', async () => {
-    const email = makeEmailStatusHistoryItem({
-      status: EmailStatus.Dispatched,
-    });
-    findEmailByProviderMessageId.mockResolvedValue(email);
-
-    await sqsEventHandler(
-      makeQueueRecord(
-        makeBounceEvent(
-          'ses-msg-1',
-          CapitalizedSesBounceType.Undetermined,
-          CapitalizedSesBounceSubType.Undetermined,
-        ),
-      ),
-    );
-
-    expect(handleSoftBounceRetry).toHaveBeenCalledWith(
-      email,
-      '2025-01-01T00:00:00Z',
+    ],
+    [CapitalizedSesBounceType.Transient, CapitalizedSesBounceSubType.General],
+    [
+      CapitalizedSesBounceType.Undetermined,
       CapitalizedSesBounceSubType.Undetermined,
-    );
-  });
+    ],
+  ])(
+    'marks %s %s bounce as SoftBounce without scheduling a retry',
+    async (bounceType, subType) => {
+      const email = makeEmailStatusHistoryItem({
+        status: EmailStatus.Dispatched,
+      });
+      findEmailByProviderMessageId.mockResolvedValue(email);
+
+      await sqsEventHandler(
+        makeQueueRecord(
+          makeBounceEvent(
+            'ses-msg-1',
+            bounceType,
+            subType,
+            '2025-06-01T12:00:00Z',
+          ),
+        ),
+      );
+
+      expect(updateEmailStatus).toHaveBeenCalledTimes(1);
+      expect(updateEmailStatus).toHaveBeenCalledWith(
+        email.emailId,
+        email.status,
+        [
+          {
+            timestamp: '2025-06-01T12:00:00Z',
+            status: EmailStatus.SoftBounce,
+            reason: subType,
+          },
+        ],
+      );
+      expect(publishMetrics).toHaveBeenCalledWith([
+        {
+          name: 'EmailSoftBounce',
+          dimensions: { tenantName: 'tenant-1', clientId: 'client-1' },
+        },
+      ]);
+    },
+  );
 
   it('updates email status to HardBounce on permanent bounce and publishes metric', async () => {
     const email = makeEmailStatusHistoryItem({
@@ -489,7 +462,6 @@ describe('emailStatus.service non-retryable bounce flow', () => {
         dimensions: { tenantName: 'tenant-1', clientId: 'client-1' },
       },
     ]);
-    expect(handleSoftBounceRetry).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -524,7 +496,6 @@ describe('emailStatus.service non-retryable bounce flow', () => {
         },
       ],
     );
-    expect(handleSoftBounceRetry).not.toHaveBeenCalled();
   });
 
   it('keeps a permanent bounce as HardBounce when its diagnostic matches', async () => {
@@ -556,7 +527,6 @@ describe('emailStatus.service non-retryable bounce flow', () => {
         },
       ],
     );
-    expect(handleSoftBounceRetry).not.toHaveBeenCalled();
   });
 });
 
