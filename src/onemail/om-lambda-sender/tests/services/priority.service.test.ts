@@ -360,7 +360,8 @@ describe('priority.service high priority SES rejection and guard clauses', () =>
     expect(updateEmailStatus).toHaveBeenCalledWith({
       emailId: 'email-1',
       status: EmailStatus.Rejected,
-      reason: 'NotFoundException: the template used might not exist in SES',
+      reason:
+        'NotFoundException: a SES resource referenced by the email was not found',
     });
     expect(publishMetrics).toHaveBeenCalledWith([
       {
@@ -768,12 +769,14 @@ describe('priority.service low priority SES rejection and guard clauses', () => 
       {
         item: emails[0],
         status: EmailStatus.Rejected,
-        reason: 'NotFoundException: the template used might not exist in SES',
+        reason:
+          'NotFoundException: a SES resource referenced by the email was not found',
       },
       {
         item: emails[1],
         status: EmailStatus.Rejected,
-        reason: 'NotFoundException: the template used might not exist in SES',
+        reason:
+          'NotFoundException: a SES resource referenced by the email was not found',
       },
     ]);
     expect(publishMetrics).toHaveBeenCalledWith([
