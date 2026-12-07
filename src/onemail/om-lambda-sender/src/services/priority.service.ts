@@ -443,7 +443,8 @@ function getRejection(
   ) {
     return {
       message: `NotFoundException: ${error.message}`,
-      reason: 'NotFoundException: the template used might not exist in SES',
+      reason:
+        'NotFoundException: a SES resource referenced by the email was not found',
     };
   }
   return undefined;
