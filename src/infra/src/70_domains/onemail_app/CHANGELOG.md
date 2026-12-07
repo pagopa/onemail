@@ -1,5 +1,11 @@
 # infra-domains-onemail-app
 
+## 1.26.3
+
+### Patch Changes
+
+- 88b80c5: Campaign subscription management
+
 ## 1.26.2
 
 ### Patch Changes
