@@ -22,6 +22,9 @@ const envConfig = vi.hoisted(() => ({
     attachmentsBucket: 'bucket-a',
   },
   ses: {
+    contactListEnabled: true,
+    contactListName: 'onemail-contact-list',
+    contactListTopicName: 'it-wallet',
     sesMultiRegionEndpointId: undefined as string | undefined,
   },
 }));
@@ -48,6 +51,7 @@ vi.mock('om-common/repositories', () => ({
 
 describe('email.service', () => {
   beforeEach(() => {
+    envConfig.ses.contactListEnabled = true;
     envConfig.ses.sesMultiRegionEndpointId = undefined;
     vi.clearAllMocks();
     getAttachment.mockResolvedValue(Uint8Array.from([1, 2, 3]));
@@ -129,6 +133,7 @@ describe('email.service', () => {
     expect(mapDbHighPriorityItemToSesModel).toHaveBeenCalledWith(
       item,
       new Map([['key-one', Uint8Array.from([1, 2, 3])]]),
+      undefined,
     );
   });
 

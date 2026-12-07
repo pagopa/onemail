@@ -53,6 +53,7 @@ export interface EmailEvent {
 export interface EmailStatusHistoryItem {
   emailId: string; // PK
   requestId: string; // GSI
+  subscriptionTopicName?: string;
   providerMessageId?: string;
   expiration_time?: number;
   priority: EmailPriority;

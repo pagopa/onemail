@@ -6,6 +6,7 @@ import {
   Body,
   BulkEmailEntry,
   EmailContent,
+  ListManagementOptions,
   SendBulkEmailCommandInput,
   SendEmailCommandInput,
 } from '@aws-sdk/client-sesv2';
@@ -15,6 +16,7 @@ import { formatEmailAddress, SES_SIMULATOR } from 'om-common/utils';
 export function mapDbHighPriorityItemToSesModel(
   item: EmailStatusHistoryItem,
   attachmentBytes?: AttachmentBytesByKey,
+  listManagementOptions?: ListManagementOptions,
 ): SendEmailCommandInput {
   const { content } = item;
 
@@ -36,7 +38,9 @@ export function mapDbHighPriorityItemToSesModel(
     };
   } else if (content.body) {
     const simpleBodyContent: Body = {};
-    simpleBodyContent.Html = { Data: content.body.html };
+    simpleBodyContent.Html = {
+      Data: content.body.html,
+    };
     if (content.body.text) {
       simpleBodyContent.Text = { Data: content.body.text };
     }
@@ -57,6 +61,9 @@ export function mapDbHighPriorityItemToSesModel(
     Content: content_obj,
     TenantName: item.tenantName,
     ConfigurationSetName: item.configSetName,
+    ...(listManagementOptions && {
+      ListManagementOptions: listManagementOptions,
+    }),
   };
 
   return input;

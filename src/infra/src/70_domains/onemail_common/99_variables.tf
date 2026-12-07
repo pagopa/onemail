@@ -121,6 +121,28 @@ variable "ses_deed_parent_region" {
   default     = null
 }
 
+# Keep in sync with the same variable in onemail_app (and its tfvars).
+variable "ses_subscription_management" {
+  type = object({
+    enabled            = bool
+    contact_list_name  = string
+    topic_name         = string
+    topic_display_name = string
+    topic_description  = optional(string)
+  })
+  description = "SES contact list and campaign topic configuration, enabled or disabled together."
+
+  validation {
+    condition     = !var.ses_subscription_management.enabled || length(trimspace(var.ses_subscription_management.topic_name)) > 0
+    error_message = "The SES contact list topic name must not be empty when subscription management is enabled."
+  }
+
+  validation {
+    condition     = !var.ses_subscription_management.enabled || length(trimspace(var.ses_subscription_management.topic_display_name)) > 0
+    error_message = "The SES contact list topic display name must not be empty when subscription management is enabled."
+  }
+}
+
 variable "sqs_set_processor_delay_enabled" {
   type        = bool
   description = "Whether to enable the delay for the SQS set processor queue."

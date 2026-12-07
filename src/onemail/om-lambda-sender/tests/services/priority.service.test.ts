@@ -1,5 +1,6 @@
 import { SqsEventItemHigh } from '#dtos/sqsEventItem.dto';
 import { DryRunValidationError } from '#errors/dryRunValidation.error';
+import { SubscriptionValidationError } from '#errors/subscriptionValidation.error';
 import { handleEmailRecordByPriority } from '#services/priority.service';
 import {
   BadRequestException,
@@ -90,6 +91,33 @@ describe('priority.service high priority flows', () => {
     expect(publishMetrics).toHaveBeenCalledWith([
       {
         name: 'HighPriorityDryRunError',
+        dimensions: { clientId: email.clientId, tenantName: email.tenantName },
+      },
+    ]);
+  });
+
+  it('rejects high priority emails without retry when subscription validation fails', async () => {
+    const email = makeEmailStatusHistoryItem();
+    getEmailById.mockResolvedValue(email);
+    sendHighPriorityEmail.mockRejectedValue(
+      new SubscriptionValidationError('topic not enabled'),
+    );
+
+    await expect(
+      handleEmailRecordByPriority(
+        makeQueueRecord({ emailId: 'email-1' }),
+        true,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(updateEmailStatus).toHaveBeenCalledWith({
+      emailId: 'email-1',
+      status: EmailStatus.Rejected,
+      reason: 'SubscriptionValidationError',
+    });
+    expect(publishMetrics).toHaveBeenCalledWith([
+      {
+        name: 'HighPriorityRejected',
         dimensions: { clientId: email.clientId, tenantName: email.tenantName },
       },
     ]);
@@ -332,7 +360,8 @@ describe('priority.service high priority SES rejection and guard clauses', () =>
     expect(updateEmailStatus).toHaveBeenCalledWith({
       emailId: 'email-1',
       status: EmailStatus.Rejected,
-      reason: 'NotFoundException: the template used might not exist in SES',
+      reason:
+        'NotFoundException: a SES resource referenced by the email was not found',
     });
     expect(publishMetrics).toHaveBeenCalledWith([
       {
@@ -416,6 +445,53 @@ describe('priority.service low priority flows', () => {
     expect(publishMetrics).toHaveBeenCalledWith([
       {
         name: 'LowPriorityDryRunError',
+        value: 2,
+        dimensions: {
+          clientId: emails[0].clientId,
+          tenantName: emails[0].tenantName,
+        },
+      },
+    ]);
+  });
+
+  it('rejects whole low priority batches without retry when subscription validation fails', async () => {
+    const emails = [
+      makeEmailStatusHistoryItem({
+        emailId: 'email-1',
+        priority: EmailPriority.LOW,
+      }),
+      makeEmailStatusHistoryItem({
+        emailId: 'email-2',
+        priority: EmailPriority.LOW,
+      }),
+    ];
+    getEmailsByRequestId.mockResolvedValue(emails);
+    sendLowPriorityEmail.mockRejectedValue(
+      new SubscriptionValidationError('bulk path not allowed'),
+    );
+
+    await expect(
+      handleEmailRecordByPriority(
+        makeQueueRecord({ requestId: 'request-1' }),
+        false,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(batchUpdateEmailStatuses).toHaveBeenCalledWith([
+      {
+        item: emails[0],
+        status: EmailStatus.Rejected,
+        reason: 'SubscriptionValidationError',
+      },
+      {
+        item: emails[1],
+        status: EmailStatus.Rejected,
+        reason: 'SubscriptionValidationError',
+      },
+    ]);
+    expect(publishMetrics).toHaveBeenCalledWith([
+      {
+        name: 'LowPriorityRejected',
         value: 2,
         dimensions: {
           clientId: emails[0].clientId,
@@ -693,12 +769,14 @@ describe('priority.service low priority SES rejection and guard clauses', () => 
       {
         item: emails[0],
         status: EmailStatus.Rejected,
-        reason: 'NotFoundException: the template used might not exist in SES',
+        reason:
+          'NotFoundException: a SES resource referenced by the email was not found',
       },
       {
         item: emails[1],
         status: EmailStatus.Rejected,
-        reason: 'NotFoundException: the template used might not exist in SES',
+        reason:
+          'NotFoundException: a SES resource referenced by the email was not found',
       },
     ]);
     expect(publishMetrics).toHaveBeenCalledWith([

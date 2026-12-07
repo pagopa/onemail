@@ -8,6 +8,12 @@ location_short         = "eus1"
 aws_region             = "eu-south-1"
 excluded_domains_regex = "^[^@\\s]+@(?:(?:pec|cert)\\.[^@\\s]+|legalmail\\.it|postecert\\.it|arubapec\\.it|mypec\\.eu|gigapec\\.it|postecertifica\\.it|sicurezzapostale\\.it|namirialpec\\.it|spidmail\\.it|[^@\\s]+\\.(?:test|example)|example\\.(?:com|net|org))$"
 
+ses_subscription_management = {
+  enabled           = false
+  contact_list_name = "onemail-contact-list"
+  topic_name        = "it-wallet"
+}
+
 # API Gateway
 api_gateway_deployment_version = "1.0.0"
 api_gateway_usage_plan_throttle = {
