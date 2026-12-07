@@ -8,6 +8,7 @@ import {
   SqsEventItemLowSchema,
 } from '#dtos/sqsEventItem.dto';
 import { DryRunValidationError } from '#errors/dryRunValidation.error';
+import { SubscriptionValidationError } from '#errors/subscriptionValidation.error';
 import {
   batchUpdateEmailStatuses,
   getEmailById,
@@ -120,12 +121,12 @@ const handleHighPriority = async (
       });
     }
 
-    const errorMessage = handleSesError(error);
-    if (errorMessage) {
+    const rejection = getRejection(error);
+    if (rejection) {
       await updateEmailStatus({
         emailId,
         status: EmailStatus.Rejected,
-        reason: errorMessage.reason,
+        reason: rejection.reason,
       });
       publishMetrics([
         {
@@ -133,9 +134,9 @@ const handleHighPriority = async (
           dimensions: metricDimensions,
         },
       ]);
-      throw new PermanentEventError('Email rejected by SES', {
+      throw new PermanentEventError('Email rejected', {
         emailId,
-        error: errorMessage.message,
+        error: rejection.message,
       });
     }
 
@@ -159,7 +160,10 @@ const handleHighPriority = async (
         dimensions: metricDimensions,
       },
     ]);
-    throw new PermanentEventError('Email rejected by SES', { emailId });
+    throw new PermanentEventError('Email rejected', {
+      emailId,
+      error: 'Unknown SES error',
+    });
   }
 
   logger.debug('Email accepted by SES', {
@@ -243,14 +247,14 @@ const handleLowPriority = async (
       });
     }
 
-    const errorMessage = handleSesError(error);
-    if (errorMessage) {
+    const rejection = getRejection(error);
+    if (rejection) {
       // Whole batch rejected — mark all items
       await batchUpdateEmailStatuses(
         emails.map((email) => ({
           item: email,
           status: EmailStatus.Rejected,
-          reason: errorMessage.reason,
+          reason: rejection.reason,
         })),
       );
       publishMetrics([
@@ -260,9 +264,9 @@ const handleLowPriority = async (
           dimensions: metricDimensions,
         },
       ]);
-      throw new PermanentEventError('Email rejected by SES', {
+      throw new PermanentEventError('Email rejected', {
         requestId,
-        error: errorMessage.message,
+        error: rejection.message,
       });
     }
 
@@ -394,9 +398,15 @@ async function checkIfMaxInternalAttemptsReached(
   );
 }
 
-function handleSesError(
+// Maps errors that must not be retried to the rejection reason
+function getRejection(
   error: unknown,
 ): { message: string; reason: string } | undefined {
+  // domain errors
+  if (error instanceof SubscriptionValidationError) {
+    return { message: error.message, reason: error.name };
+  }
+  // ses errors
   if (error instanceof BadRequestException) {
     return {
       message: `BadRequestException: ${error.message}`,

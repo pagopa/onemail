@@ -2,6 +2,7 @@ import type { AttachmentBytesByKey } from '#types/attachmentBytes.type';
 
 import env from '#config/env';
 import { sesClient } from '#connectors/ses.connector';
+import { SubscriptionValidationError } from '#errors/subscriptionValidation.error';
 import { getAttachment } from '#repositories/attachment.repository';
 import {
   mapDbHighPriorityItemToSesModel,
@@ -46,8 +47,9 @@ export const sendHighPriorityEmail = async (
 export const sendLowPriorityEmail = async (
   items: EmailStatusHistoryItem[],
 ): Promise<BulkSendResult> => {
+  // Low-priority emails does not support campaign subscription topics
   if (items.some((item) => item.subscriptionTopicName !== undefined)) {
-    throw new Error(
+    throw new SubscriptionValidationError(
       'Campaign emails with a subscription topic must use the high-priority SendEmail path.',
     );
   }
@@ -83,15 +85,11 @@ function getListManagementOptions(
   item: EmailStatusHistoryItem,
 ): ListManagementOptions | undefined {
   const topicName = item.subscriptionTopicName;
-  // if no subscription topic is specified, ignore list management for this email
-  if (topicName === undefined) return undefined;
-
-  if (!topicName.trim()) {
-    throw new Error('Campaign subscription topic name cannot be empty.');
-  }
+  // if no subscription topic is specified, ignore campaign list management for this email
+  if (topicName === undefined || !topicName.trim()) return undefined;
   // campaign emails must use a SES template
   if (!item.content.template) {
-    throw new Error(
+    throw new SubscriptionValidationError(
       'Campaign emails must use a SES template and not raw HTML.',
     );
   }
@@ -101,12 +99,12 @@ function getListManagementOptions(
     !env.ses.contactListName ||
     !env.ses.contactListTopicName
   ) {
-    throw new Error(
+    throw new SubscriptionValidationError(
       'Campaign email subscription management is not enabled in this environment.',
     );
   }
   if (topicName !== env.ses.contactListTopicName) {
-    throw new Error(
+    throw new SubscriptionValidationError(
       `Campaign subscription topic '${topicName}' is not enabled in this environment.`,
     );
   }

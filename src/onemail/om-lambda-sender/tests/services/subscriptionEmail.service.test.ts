@@ -75,7 +75,9 @@ describe('campaign email subscription management', () => {
           subscriptionTopicName: 'it-wallet',
         }),
       ),
-    ).rejects.toThrow('Campaign emails must use an SES template.');
+    ).rejects.toThrow(
+      'Campaign emails must use a SES template and not raw HTML.',
+    );
 
     expect(sesSend).not.toHaveBeenCalled();
   });
