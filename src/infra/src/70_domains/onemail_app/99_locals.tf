@@ -71,6 +71,7 @@ locals {
     "Delivered",
     "HardBounce",
     "NonRetryableSoftBounce",
+    "SoftBounce",
     "Rejected",
     "Complaint",
     "MaxRetriesReached",

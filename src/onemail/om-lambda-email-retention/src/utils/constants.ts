@@ -6,6 +6,7 @@ export const FINAL_EMAIL_STATUSES: readonly EmailStatus[] = [
   EmailStatus.Delivered,
   EmailStatus.HardBounce,
   EmailStatus.NonRetryableSoftBounce,
+  EmailStatus.SoftBounce,
   EmailStatus.Rejected,
   EmailStatus.Complaint,
   EmailStatus.MaxRetriesReached,
