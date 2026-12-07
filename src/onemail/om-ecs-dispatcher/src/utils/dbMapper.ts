@@ -1,7 +1,6 @@
 import env from '#config/env';
 import { EmailHighPriorityBodyDTO } from '#dtos/email/emailHighPriority.dto';
 import { EmailLowPriorityBodyDTO } from '#dtos/email/emailLowPriority.dto';
-import { APP_ENV_VALUES } from '#utils/constants';
 import { isTemplatedEmail } from '#utils/emailTypeGuard';
 import { randomUUID } from 'node:crypto';
 import {
@@ -142,11 +141,5 @@ export function mapEmailTransactionalToDbItem(
     dryRun: dryRun,
     configSetName: tenantConfiguration.configSetName,
     tenantName: tenantConfiguration.tenantName,
-    //! TODO: remove
-    // TEMPORARY: PROD-only test of SES subscription management. Remove after testing.
-    ...(env.server.environment === APP_ENV_VALUES.production &&
-    tenantConfiguration.tenantName === 'oml-p-tenant-news-ioapp'
-      ? { subscriptionTopicName: 'it-wallet' }
-      : {}),
   };
 }
