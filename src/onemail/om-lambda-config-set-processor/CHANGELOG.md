@@ -1,5 +1,11 @@
 # om-lambda-config-set-processor
 
+## 1.7.5
+
+### Patch Changes
+
+- 88b80c5: Campaign subscription management
+
 ## 1.7.4
 
 ### Patch Changes
