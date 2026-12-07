@@ -9,7 +9,7 @@ aws_region             = "eu-south-1"
 excluded_domains_regex = "^[^@\\s]+@(?:(?:pec|cert)\\.[^@\\s]+|legalmail\\.it|postecert\\.it|arubapec\\.it|mypec\\.eu|gigapec\\.it|postecertifica\\.it|sicurezzapostale\\.it|namirialpec\\.it|spidmail\\.it|[^@\\s]+\\.(?:test|example)|example\\.(?:com|net|org))$"
 
 ses_subscription_management = {
-  enabled           = true
+  enabled           = false
   contact_list_name = "onemail-contact-list"
   topic_name        = "it-wallet"
 }

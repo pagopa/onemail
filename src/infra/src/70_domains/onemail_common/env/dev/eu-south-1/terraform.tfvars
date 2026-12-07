@@ -8,7 +8,7 @@ location_short = "eus1"
 aws_region     = "eu-south-1"
 
 ses_subscription_management = {
-  enabled            = true
+  enabled            = false
   contact_list_name  = "onemail-contact-list"
   topic_name         = "it-wallet"
   topic_display_name = "Aggiornamenti IT Wallet"

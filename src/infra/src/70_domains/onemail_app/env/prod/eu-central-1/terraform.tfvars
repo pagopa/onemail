@@ -11,7 +11,7 @@ ses_multi_region_endpoint_enabled = true
 ses_regions                       = ["eu-south-1", "eu-central-1"]
 
 ses_subscription_management = {
-  enabled           = true
+  enabled           = false
   contact_list_name = "onemail-contact-list"
   topic_name        = "it-wallet"
 }
