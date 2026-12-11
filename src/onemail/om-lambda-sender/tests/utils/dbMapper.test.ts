@@ -115,6 +115,23 @@ describe('dbMapper high priority utils', () => {
     });
   });
 
+  it('passes raw HTML through without adding an unsubscribe link', () => {
+    const input = makeEmailStatusHistoryItem({
+      content: {
+        from: { email: 'sender@example.com' },
+        to: { email: 'user@example.com' },
+        body: {
+          html: '<html><body><p>Hello</p></body></html>',
+          text: 'Hello',
+        },
+      },
+    });
+
+    expect(
+      mapDbHighPriorityItemToSesModel(input).Content?.Simple?.Body?.Html?.Data,
+    ).toBe('<html><body><p>Hello</p></body></html>');
+  });
+
   it('rejects a high priority dry-run item with non-simulator recipient', () => {
     expect(() =>
       mapDbHighPriorityItemToSesModel(

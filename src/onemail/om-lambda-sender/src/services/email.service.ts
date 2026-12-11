@@ -2,6 +2,7 @@ import type { AttachmentBytesByKey } from '#types/attachmentBytes.type';
 
 import env from '#config/env';
 import { sesClient } from '#connectors/ses.connector';
+import { SubscriptionValidationError } from '#errors/subscriptionValidation.error';
 import { getAttachment } from '#repositories/attachment.repository';
 import {
   preparePocAcceptance,
@@ -13,6 +14,7 @@ import {
 } from '#utils/dbMapper';
 import {
   BulkEmailStatus,
+  ListManagementOptions,
   SendBulkEmailCommand,
   SendEmailCommand,
 } from '@aws-sdk/client-sesv2';
@@ -31,9 +33,16 @@ export const sendHighPriorityEmail = async (
     }
     await preparePocAcceptance(input.emailId, env.pocSes.runId);
   }
+  // used to determine the campaign subscription options (if any)
+  const listManagementOptions = getListManagementOptions(input);
+  // attach attachments to the email
   const attachmentBytes = await fetchAttachments([input]);
   //1. from dynamodb to ses model
-  const sesInput = mapDbHighPriorityItemToSesModel(input, attachmentBytes);
+  const sesInput = mapDbHighPriorityItemToSesModel(
+    input,
+    attachmentBytes,
+    listManagementOptions,
+  );
 
   //2. send email with ses connector
   //const command = new SendEmailCommand(sesInput);
@@ -67,6 +76,13 @@ export const sendLowPriorityEmail = async (
   if (env.pocSes) {
     throw new Error('Accepted-timeout PoC supports only high-priority dry-run');
   }
+  // Low-priority emails does not support campaign subscription topics
+  if (items.some((item) => item.subscriptionTopicName !== undefined)) {
+    throw new SubscriptionValidationError(
+      'Campaign emails with a subscription topic must use the high-priority SendEmail path.',
+    );
+  }
+
   const attachmentBytes = await fetchAttachments(items);
   //1. from dynamodb to ses model
   const sesInput = mapDbLowPriorityItemToSesModel(items, attachmentBytes);
@@ -92,6 +108,41 @@ export const sendLowPriorityEmail = async (
 
   return result;
 };
+
+// Retrieves the list management options for a campaign email, if applicable. And validate them
+function getListManagementOptions(
+  item: EmailStatusHistoryItem,
+): ListManagementOptions | undefined {
+  const topicName = item.subscriptionTopicName;
+  // if no subscription topic is specified, ignore campaign list management for this email
+  if (topicName === undefined || !topicName.trim()) return undefined;
+  // campaign emails must use a SES template
+  if (!item.content.template) {
+    throw new SubscriptionValidationError(
+      'Campaign emails must use a SES template and not raw HTML.',
+    );
+  }
+  // if topic name is specified into DB, validate that list management is enabled and correctly configured
+  if (
+    !env.ses.contactListEnabled ||
+    !env.ses.contactListName ||
+    !env.ses.contactListTopicName
+  ) {
+    throw new SubscriptionValidationError(
+      'Campaign email subscription management is not enabled in this environment.',
+    );
+  }
+  if (topicName !== env.ses.contactListTopicName) {
+    throw new SubscriptionValidationError(
+      `Campaign subscription topic '${topicName}' is not enabled in this environment.`,
+    );
+  }
+
+  return {
+    ContactListName: env.ses.contactListName,
+    TopicName: topicName,
+  };
+}
 
 const fetchAttachments = async (
   items: EmailStatusHistoryItem[],

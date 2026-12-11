@@ -1,5 +1,17 @@
 # infra-domains-onemail-monitoring
 
+## 1.14.4
+
+### Patch Changes
+
+- d7a3ff0: add ses bounce rate warning alarm at 2%
+
+## 1.14.3
+
+### Patch Changes
+
+- 4745d93: remove action hb and max retry sb
+
 ## 1.14.2
 
 ### Patch Changes

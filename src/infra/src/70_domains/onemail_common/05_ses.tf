@@ -4,6 +4,18 @@ resource "aws_sesv2_tenant" "tenants" {
   tenant_name = each.value.tenant_name
 }
 
+resource "aws_sesv2_contact_list" "main" {
+  count             = var.ses_subscription_management.enabled ? 1 : 0
+  contact_list_name = var.ses_subscription_management.contact_list_name
+
+  topic {
+    topic_name                  = var.ses_subscription_management.topic_name
+    display_name                = var.ses_subscription_management.topic_display_name
+    description                 = var.ses_subscription_management.topic_description
+    default_subscription_status = "OPT_IN"
+  }
+}
+
 # Email identities for each tenant
 resource "aws_sesv2_email_identity" "tenant_identities" {
   for_each = var.ses_deed_parent_region == null ? local.tenants : {}

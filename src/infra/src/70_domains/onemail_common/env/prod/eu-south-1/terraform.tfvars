@@ -8,6 +8,15 @@ location_short                   = "eus1"
 aws_region                       = "eu-south-1"
 secondary_aws_region             = "eu-central-1"
 create_ses_multi_region_endpoint = true
+sqs_set_processor_delay_enabled  = true
+
+ses_subscription_management = {
+  enabled            = false
+  contact_list_name  = "onemail-contact-list"
+  topic_name         = "it-wallet"
+  topic_display_name = "Aggiornamenti IT Wallet"
+  topic_description  = "Aggiornamenti e comunicazioni relative a IT Wallet"
+}
 
 template_github_oidc_subject_prefix = "repo:pagopa@57742367/onemail-template@1416789213"
 

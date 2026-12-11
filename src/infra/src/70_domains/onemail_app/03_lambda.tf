@@ -23,6 +23,7 @@ data "aws_iam_policy_document" "sender_policy" {
     resources = var.env != "dev" ? distinct(flatten([
       for region in local.ses_authorization_regions : concat(
         ["arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:template/*"],
+        var.ses_subscription_management.enabled ? ["arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:contact-list/${var.ses_subscription_management.contact_list_name}"] : [],
         [for tenant in values(local.tenants) : "arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:identity/${tenant.domain}"],
         [for tenant in values(local.tenants) : "arn:aws:ses:${region}:${data.aws_caller_identity.current.account_id}:configuration-set/${tenant.configuration_set_name}"]
       )
@@ -152,6 +153,9 @@ module "lambda_sender" {
       NODE_ENV                         = "production"
       POWERTOOLS_LOG_LEVEL             = "DEBUG"
       AWS_ATTACHMENTS_BUCKET           = data.aws_s3_bucket.email_attachments.bucket
+      SES_CONTACT_LIST_ENABLED         = tostring(var.ses_subscription_management.enabled)
+      SES_CONTACT_LIST_NAME            = var.ses_subscription_management.enabled ? var.ses_subscription_management.contact_list_name : ""
+      SES_CONTACT_LIST_TOPIC_NAME      = var.ses_subscription_management.enabled ? var.ses_subscription_management.topic_name : ""
     },
     var.ses_multi_region_endpoint_enabled ? {
       SES_MULTI_REGION_ENDPOINT_ID = data.aws_ssm_parameter.ses_multi_region_endpoint_id[0].value
