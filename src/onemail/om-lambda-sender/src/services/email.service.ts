@@ -4,6 +4,10 @@ import env from '#config/env';
 import { sesClient } from '#connectors/ses.connector';
 import { getAttachment } from '#repositories/attachment.repository';
 import {
+  preparePocAcceptance,
+  recordPocAcceptance,
+} from '#repositories/pocAcceptance.repository';
+import {
   mapDbHighPriorityItemToSesModel,
   mapDbLowPriorityItemToSesModel,
 } from '#utils/dbMapper';
@@ -14,12 +18,19 @@ import {
 } from '@aws-sdk/client-sesv2';
 import { publishMetrics, SenderMetricName } from 'om-common/repositories';
 import { EmailStatusHistoryItem } from 'om-common/types';
+import { SES_SIMULATOR } from 'om-common/utils';
 
 import { BulkSendResult } from '../types/bulkSendResult.type.js';
 
 export const sendHighPriorityEmail = async (
   input: EmailStatusHistoryItem,
 ): Promise<string | undefined> => {
+  if (env.pocSes) {
+    if (!input.dryRun || input.content.to.email !== SES_SIMULATOR.SUCCESS) {
+      throw new Error('PoC requires dryRun=true and the SES success simulator');
+    }
+    await preparePocAcceptance(input.emailId, env.pocSes.runId);
+  }
   const attachmentBytes = await fetchAttachments([input]);
   //1. from dynamodb to ses model
   const sesInput = mapDbHighPriorityItemToSesModel(input, attachmentBytes);
@@ -32,12 +43,30 @@ export const sendHighPriorityEmail = async (
       : sesInput,
   );
   const { MessageId } = await sesClient.send(command);
+  if (env.pocSes) {
+    if (!MessageId) {
+      throw new Error('POC_SES_SUCCESS_WITHOUT_MESSAGE_ID');
+    }
+    const injectTimeout = await recordPocAcceptance(
+      input.emailId,
+      env.pocSes.runId,
+      MessageId,
+    );
+    if (injectTimeout) {
+      const error = new Error('POC_RESPONSE_LOST_AFTER_ACCEPTANCE');
+      error.name = 'TimeoutError';
+      throw error;
+    }
+  }
   return MessageId;
 };
 
 export const sendLowPriorityEmail = async (
   items: EmailStatusHistoryItem[],
 ): Promise<BulkSendResult> => {
+  if (env.pocSes) {
+    throw new Error('Accepted-timeout PoC supports only high-priority dry-run');
+  }
   const attachmentBytes = await fetchAttachments(items);
   //1. from dynamodb to ses model
   const sesInput = mapDbLowPriorityItemToSesModel(items, attachmentBytes);
