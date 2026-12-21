@@ -378,10 +378,16 @@ export const getEmailStatus = async (
       );
     }
 
-    const sortedHistory = [...item.history].sort(
-      (a, b) =>
-        new Date(b.changedAt).getTime() - new Date(a.changedAt).getTime(),
-    );
+    const sortedHistory = item.history
+      .map(({ status, changedAt, reason }) => ({
+        status,
+        changedAt,
+        ...(reason === undefined ? {} : { reason }),
+      }))
+      .sort(
+        (a, b) =>
+          new Date(b.changedAt).getTime() - new Date(a.changedAt).getTime(),
+      );
 
     const attempts = item.history.filter(
       (event) => event.status === EmailStatus.Dispatched,

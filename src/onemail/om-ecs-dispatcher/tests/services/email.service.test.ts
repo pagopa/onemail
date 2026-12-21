@@ -6,6 +6,7 @@ import {
   sendEmailLowPriority,
   sendEmailTransactional,
 } from '#services/email.service';
+import { QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { EmailPriority, EmailStatus } from 'om-common/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -977,6 +978,66 @@ describe('email.service - low priority blacklist check', () => {
 
     expect(result).toEqual({ requestId: 'request-id-clean' });
   });
+});
+
+describe('email.service - getEmailStatus public projection', () => {
+  it.each([EmailStatus.NonRetryableSoftBounce, EmailStatus.MaxRetriesReached])(
+    'returns persisted %s unchanged in the current status and public history',
+    async (status) => {
+      const record = {
+        emailId: 'legacy-email-id',
+        priority: EmailPriority.HIGH,
+        tenantName: 'tenant-a',
+        status,
+        updatedAt: '2026-01-01T10:03:00.000Z',
+        content: { to: { email: 'user@example.com' } },
+        history: [
+          {
+            status: EmailStatus.Dispatched,
+            changedAt: '2026-01-01T10:01:00.000Z',
+            providerMessageId: 'message-id',
+          },
+          {
+            status,
+            changedAt: '2026-01-01T10:02:00.000Z',
+            reason: 'Original bounce reason',
+            feedbackId: 'feedback-id',
+            providerMessageId: 'message-id',
+          },
+        ],
+      };
+      const persistedRecord = structuredClone(record);
+      dynamoSend.mockResolvedValueOnce({ Items: [makeTenantConfiguration()] });
+      dynamoSend.mockResolvedValueOnce({ Items: [record] });
+
+      const result = await getEmailStatus('legacy-request-id', 'tenant-a');
+
+      expect(result).toStrictEqual([
+        {
+          emailId: 'legacy-email-id',
+          priority: EmailPriority.HIGH,
+          status,
+          to: { email: 'user@example.com' },
+          history: [
+            {
+              status,
+              changedAt: '2026-01-01T10:02:00.000Z',
+              reason: 'Original bounce reason',
+            },
+            {
+              status: EmailStatus.Dispatched,
+              changedAt: '2026-01-01T10:01:00.000Z',
+            },
+          ],
+          attempts: 1,
+        },
+      ]);
+      expect(dynamoSend).toHaveBeenCalledTimes(2);
+      expect(dynamoSend).toHaveBeenNthCalledWith(1, expect.any(QueryCommand));
+      expect(dynamoSend).toHaveBeenNthCalledWith(2, expect.any(QueryCommand));
+      expect(record).toEqual(persistedRecord);
+    },
+  );
 });
 
 describe('email.service - getEmailStatus', () => {
