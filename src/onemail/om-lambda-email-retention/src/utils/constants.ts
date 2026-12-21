@@ -5,6 +5,7 @@ import { EmailStatus } from 'om-common/types';
 export const FINAL_EMAIL_STATUSES: readonly EmailStatus[] = [
   EmailStatus.Delivered,
   EmailStatus.HardBounce,
+  EmailStatus.SoftBounce,
   EmailStatus.NonRetryableSoftBounce,
   EmailStatus.Rejected,
   EmailStatus.Complaint,

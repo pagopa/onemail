@@ -67,9 +67,12 @@ locals {
   api_gateway_tenant_request_template = file("${path.module}/openapi/tenant-request-mapping.vtl")
   gsis                                = { for g in data.aws_dynamodb_table.EmailStatusHistory.global_secondary_index : g.name => g }
   # Must match FINAL_EMAIL_STATUSES in src/onemail/om-lambda-email-retention/src/utils/constants.ts
+  # Stop the legacy processor and drain its retries before enabling SoftBounce cleanup.
+  # Enable cleanup before starting the new processor.
   email_final_statuses = [
     "Delivered",
     "HardBounce",
+    "SoftBounce",
     "NonRetryableSoftBounce",
     "Rejected",
     "Complaint",

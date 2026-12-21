@@ -34,7 +34,7 @@ describe('toFinalizedEmail', () => {
     },
   );
 
-  it.each([EmailStatus.Queued, EmailStatus.Dispatched, EmailStatus.SoftBounce])(
+  it.each([EmailStatus.Queued, EmailStatus.Dispatched])(
     'throws a permanent error for non-final status %s',
     (status) => {
       expect(() => toFinalizedEmail(makeStreamImage({ status }))).toThrow(
@@ -122,8 +122,13 @@ describe('handleFinalizedEmail', () => {
 });
 
 describe('dynamoStreamRecordHandler', () => {
-  it('processes a MODIFY record of a finalized email', async () => {
-    await dynamoStreamRecordHandler(makeStreamRecord('100'));
+  it.each([
+    EmailStatus.Delivered,
+    EmailStatus.SoftBounce,
+    EmailStatus.NonRetryableSoftBounce,
+    EmailStatus.MaxRetriesReached,
+  ])('deletes attachments on MODIFY with final status %s', async (status) => {
+    await dynamoStreamRecordHandler(makeStreamRecord('100', { status }));
 
     expect(deleteAttachments).toHaveBeenCalledWith([
       'tenant/attachment-1/file.pdf',
@@ -138,7 +143,7 @@ describe('dynamoStreamRecordHandler', () => {
 
   it('skips records of emails that are not finalized', async () => {
     await dynamoStreamRecordHandler(
-      makeStreamRecord('100', { status: EmailStatus.SoftBounce }),
+      makeStreamRecord('100', { status: EmailStatus.Dispatched }),
     );
 
     expect(deleteAttachments).not.toHaveBeenCalled();
