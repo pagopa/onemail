@@ -42,8 +42,6 @@ const PriorityPrefix = {
 export const ConfigSetProcessorMetricName = {
   // Success
   EmailDelivered: `Email${EmailStatus.Delivered}`,
-  EmailHighPriorityRetry: `${PriorityPrefix[EmailPriority.HIGH]}Retry`,
-  EmailLowPriorityRetry: `${PriorityPrefix[EmailPriority.LOW]}Retry`,
   // Bounce
   EmailHardBounce: `Email${EmailStatus.HardBounce}`,
   EmailNonRetryableSoftBounce: `Email${EmailStatus.NonRetryableSoftBounce}`,
@@ -52,12 +50,9 @@ export const ConfigSetProcessorMetricName = {
   EmailRejected: `Email${EmailStatus.Rejected}`,
   EmailRenderingFailure: `EmailRenderingFailure`,
   // Email Errors
-  HighPriorityEmailMaxRetriesReached: `${PriorityPrefix[EmailPriority.HIGH]}${EmailStatus.MaxRetriesReached}`,
-  LowPriorityEmailMaxRetriesReached: `${PriorityPrefix[EmailPriority.LOW]}${EmailStatus.MaxRetriesReached}`,
   EmailNotFound: 'EmailNotFound',
   InvalidRecord: 'InvalidRecord',
   // Other Errors
-  ScheduleRetryFailed: 'ScheduleRetryFailed',
   EmailAlreadyQueued: 'EmailAlreadyQueued',
   UnexpectedRetryableError: 'UnexpectedRetryableError',
   ExhaustedInternalRetries: `ExhaustedInternalRetries`,
