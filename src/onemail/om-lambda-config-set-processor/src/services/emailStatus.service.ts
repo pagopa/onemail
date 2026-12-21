@@ -179,7 +179,7 @@ const toStatusEvent = (
       };
     case CapitalizedSesConfigurationSetEventType.Reject:
       return {
-        changedAt: new Date().toISOString(),
+        changedAt: event.mail.timestamp,
         status: EmailStatus.Rejected,
         reason: event.reject.reason ?? 'Bad content',
       };
@@ -187,7 +187,7 @@ const toStatusEvent = (
       const { templateName, errorMessage } = event.failure;
       const message = `Template rendering failure "${templateName}"`;
       return {
-        changedAt: new Date().toISOString(),
+        changedAt: event.mail.timestamp,
         status: EmailStatus.Rejected,
         reason: errorMessage ? `${message}: ${errorMessage}` : message,
       };

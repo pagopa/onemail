@@ -670,6 +670,7 @@ describe('existing event processing', () => {
       await sqsEventHandler(makeQueueRecord(event));
       expect(email?.history.at(-1)).toMatchObject({
         status: EmailStatus.Rejected,
+        changedAt: event.mail.timestamp,
         reason,
       });
       expect(publishMetrics).toHaveBeenCalledWith([
