@@ -11,11 +11,16 @@ import {
 import { addToBlacklist } from '#repositories/blacklist.repository';
 import {
   findEmailByProviderMessageId,
+  type StatusUpdateResult,
   updateEmailStatus,
 } from '#repositories/email.repository';
-import { handleSoftBounceRetry } from '#services/bounceRetry.service';
 import {
-  CapitalizedNonRetryableTransientSubTypes,
+  isRepeatedEvent,
+  planEmailStatusTransition,
+  type SesStatusEvent,
+  SoftBounceReason,
+} from '#services/emailStatusTransition';
+import {
   CapitalizedSesBounceSubType,
   CapitalizedSesBounceType,
   CapitalizedSesConfigurationSetEventType,
@@ -108,36 +113,100 @@ const validateRecord = (record: SQSRecord): ConfSetEventItem => {
   return result.data;
 };
 
-const getBounceStatus = (
-  event: Extract<ConfSetEventItem, { eventType: 'Bounce' }>,
-): EmailStatus => {
-  const { bounceType, bounceSubType } = event.bounce;
-  if (bounceType === CapitalizedSesBounceType.Permanent) {
-    return EmailStatus.HardBounce;
-  }
-
-  const hasNonRetryableDiagnostic = event.bounce.bouncedRecipients.some(
-    ({ diagnosticCode }) =>
-      typeof diagnosticCode === 'string' &&
-      (/remote mta does not support starttls/i.test(diagnosticCode) ||
-        /hop count exceeded.*possible mail loop/i.test(diagnosticCode)),
+const normalizeAddress = (address: string): string => {
+  const mailbox = (address.match(/<([^<>]+)>\s*$/)?.[1] ?? address).trim();
+  const domainStart = mailbox.lastIndexOf('@') + 1;
+  return (
+    mailbox.slice(0, domainStart) + mailbox.slice(domainStart).toLowerCase()
   );
+};
 
-  if (
-    bounceType === CapitalizedSesBounceType.Transient &&
-    (hasNonRetryableDiagnostic ||
-      (bounceSubType &&
-        CapitalizedNonRetryableTransientSubTypes.has(bounceSubType)))
-  )
-    return EmailStatus.NonRetryableSoftBounce;
-  return EmailStatus.SoftBounce;
+const toStatusEvent = (
+  event: ConfSetEventItem,
+  recipient: string,
+): SesStatusEvent => {
+  const providerMessageId = event.mail.messageId;
+  switch (event.eventType) {
+    case CapitalizedSesConfigurationSetEventType.Bounce: {
+      const {
+        bounceType,
+        bounceSubType,
+        bouncedRecipients,
+        timestamp,
+        feedbackId,
+      } = event.bounce;
+      const bounce = { providerMessageId, feedbackId, changedAt: timestamp };
+      if (bounceType === CapitalizedSesBounceType.Permanent) {
+        return {
+          ...bounce,
+          status: EmailStatus.HardBounce,
+          reason: bounceSubType ?? undefined,
+        };
+      }
+      if (bounceType === CapitalizedSesBounceType.Undetermined) {
+        return {
+          ...bounce,
+          status: EmailStatus.SoftBounce,
+          reason: SoftBounceReason.Undetermined,
+        };
+      }
+
+      if (bounceSubType === CapitalizedSesBounceSubType.AutoReply) {
+        return {
+          ...bounce,
+          status: EmailStatus.Delivered,
+          reason: bounceSubType,
+        };
+      }
+
+      const target = normalizeAddress(recipient);
+      const failed = bouncedRecipients.some(
+        ({ emailAddress, action }) =>
+          action === 'failed' && normalizeAddress(emailAddress) === target,
+      );
+      return {
+        ...bounce,
+        status: EmailStatus.SoftBounce,
+        reason: failed ? SoftBounceReason.Failure : SoftBounceReason.Ambiguous,
+      };
+    }
+    case CapitalizedSesConfigurationSetEventType.Complaint:
+      return {
+        providerMessageId,
+        feedbackId: event.complaint.feedbackId,
+        changedAt: event.complaint.timestamp,
+        status: EmailStatus.Complaint,
+        reason: event.complaint.complaintSubType ?? undefined,
+      };
+    case CapitalizedSesConfigurationSetEventType.Delivery:
+      return {
+        providerMessageId,
+        changedAt: event.delivery.timestamp,
+        status: EmailStatus.Delivered,
+      };
+    case CapitalizedSesConfigurationSetEventType.Reject:
+      return {
+        changedAt: new Date().toISOString(),
+        status: EmailStatus.Rejected,
+        reason: event.reject.reason ?? 'Bad content',
+      };
+    case CapitalizedSesConfigurationSetEventType.RenderingFailure: {
+      const { templateName, errorMessage } = event.failure;
+      const message = `Template rendering failure "${templateName}"`;
+      return {
+        changedAt: new Date().toISOString(),
+        status: EmailStatus.Rejected,
+        reason: errorMessage ? `${message}: ${errorMessage}` : message,
+      };
+    }
+  }
 };
 
 const addHardBouncedRecipientsToBlacklist = async (
   event: ConfSetBounceEventItem,
   emailRecord: EmailStatusHistoryItem,
 ): Promise<void> => {
-  // Failures are swallowed: retrying the record would append duplicate status history entries
+  // Blacklist failures must not retry the SES event.
   await Promise.all(
     event.bounce.bouncedRecipients.map(({ emailAddress }) =>
       addToBlacklist({
@@ -153,60 +222,60 @@ const addHardBouncedRecipientsToBlacklist = async (
   );
 };
 
-const handleBounce = async (
-  event: ConfSetBounceEventItem,
+const reportIgnoredBounces = (
+  result: StatusUpdateResult,
+  event: SesStatusEvent,
   emailRecord: EmailStatusHistoryItem,
-): Promise<void> => {
-  const bounceStatus = getBounceStatus(event);
-  if (bounceStatus === EmailStatus.HardBounce) {
-    await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-      {
-        timestamp: event.bounce.timestamp,
-        status: EmailStatus.HardBounce,
-        reason: event.bounce.bounceSubType,
-      },
-    ]);
-    // Only add to blacklist and publish metrics if the hard bounce is not due to an unsubscribed recipient from topic list
+): void => {
+  if (result.kind === 'blocked' || result.kind === 'unknown-timestamp') {
     if (
-      event.bounce.bounceSubType !==
-      CapitalizedSesBounceSubType.UnsubscribedRecipient
+      event.status === EmailStatus.SoftBounce ||
+      event.status === EmailStatus.HardBounce
     ) {
-      await addHardBouncedRecipientsToBlacklist(event, emailRecord);
+      logger.info('SES bounce not applied to email status', {
+        emailId: emailRecord.emailId,
+        feedbackId: event.feedbackId,
+        outcome: result.kind,
+      });
       publishMetrics([
         {
-          name: ConfigSetProcessorMetricName.EmailHardBounce,
+          name:
+            event.status === EmailStatus.SoftBounce
+              ? ConfigSetProcessorMetricName.EmailSoftBounce
+              : ConfigSetProcessorMetricName.EmailHardBounce,
           dimensions: {
             tenantName: emailRecord.tenantName,
             clientId: emailRecord.clientId,
+            outcome: 'NotApplied',
           },
         },
       ]);
     }
-  } else if (bounceStatus === EmailStatus.NonRetryableSoftBounce) {
-    await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-      {
-        timestamp: event.bounce.timestamp,
-        status: EmailStatus.NonRetryableSoftBounce,
-        reason: event.bounce.bounceSubType,
-      },
-    ]);
+    return;
+  }
+  const ignoredBounces =
+    result.kind === 'ignored-bounce'
+      ? [event]
+      : 'ignoredBounces' in result
+        ? result.ignoredBounces
+        : [];
+  for (const bounce of ignoredBounces) {
+    logger.info('Ignoring provisional SES bounce', {
+      emailId: emailRecord.emailId,
+      providerMessageId: bounce.providerMessageId,
+      feedbackId: bounce.feedbackId,
+      reason: bounce.reason,
+    });
     publishMetrics([
       {
-        name: ConfigSetProcessorMetricName.EmailNonRetryableSoftBounce,
+        name: ConfigSetProcessorMetricName.EmailSoftBounce,
         dimensions: {
           tenantName: emailRecord.tenantName,
           clientId: emailRecord.clientId,
+          outcome: 'Ignored',
         },
       },
     ]);
-  } else {
-    // Soft bounce (Undetermined or retryable Transient)
-    // Metrics published inside handleSoftBounceRetry to differentiate between different retry types
-    await handleSoftBounceRetry(
-      emailRecord,
-      event.bounce.timestamp,
-      event.bounce.bounceSubType,
-    );
   }
 };
 
@@ -234,27 +303,36 @@ const handleMissingEmailRecord = (
 async function checkIfMaxInternalAttemptsReached(
   currentAttempt: number,
   email: EmailStatusHistoryItem,
-  event: ConfSetEventItem,
+  event: SesStatusEvent,
 ): Promise<void> {
   if (currentAttempt <= INTERNAL_MAX_ATTEMPTS) return;
 
   const identifier = email.emailId;
 
-  // If event status is delivery, mark as delivered; but log and publish error metrics
-  // otherwise, mark as failed with EventProcessingFailed status
-  if (event.eventType === CapitalizedSesConfigurationSetEventType.Delivery) {
-    await updateEmailStatus(identifier, email.status, [
-      { timestamp: event.delivery.timestamp, status: EmailStatus.Delivered },
-    ]);
-  } else {
-    await updateEmailStatus(identifier, email.status, [
-      {
-        timestamp: new Date().toISOString(),
-        status: EmailStatus.EventProcessingFailed,
-        reason: 'Max internal event processing retries exceeded',
-      },
-    ]);
+  // A superseded bounce replay must not become a technical failure.
+  if (event.status === EmailStatus.SoftBounce) {
+    const plan = planEmailStatusTransition(email, event);
+    if (plan.kind === 'ignored-bounce' || plan.kind === 'blocked') {
+      reportIgnoredBounces(plan, event, email);
+      throw new PermanentEventError('SES bounce already superseded', {
+        emailId: identifier,
+        silent: true,
+      });
+    }
   }
+
+  // For delivery evidence, try the normal transition and report the retry error;
+  // otherwise, mark as failed with EventProcessingFailed status
+  const update =
+    event.status === EmailStatus.Delivered
+      ? event
+      : {
+          changedAt: new Date().toISOString(),
+          status: EmailStatus.EventProcessingFailed,
+          reason: 'Max internal event processing retries exceeded',
+        };
+  const result = await updateEmailStatus(email, update);
+  reportIgnoredBounces(result, update, email);
 
   publishMetrics([
     {
@@ -285,107 +363,71 @@ export const sqsEventHandler = async (record: SQSRecord): Promise<void> => {
       return handleMissingEmailRecord(eventItem.mail.messageId, currentAttempt);
     }
 
-    await checkIfMaxInternalAttemptsReached(
-      currentAttempt,
-      emailRecord,
-      eventItem,
-    );
+    const event = toStatusEvent(eventItem, emailRecord.content.to.email);
+    if (isRepeatedEvent(emailRecord, event)) return;
+    await checkIfMaxInternalAttemptsReached(currentAttempt, emailRecord, event);
 
-    // Skip if current status is already Queued to avoid duplicate retries
+    // Legacy resends may still be queued during rollout.
     if (EmailStatus.Queued === emailRecord.status) {
       publishMetrics([
         { name: ConfigSetProcessorMetricName.EmailAlreadyQueued },
       ]);
       throw new PermanentEventError(
-        'Email already queued for retry, skipping additional retry scheduling',
+        'Ignoring SES event for an email already queued',
         {
           emailId: emailRecord.emailId,
         },
       );
     }
 
-    switch (eventItem.eventType) {
-      case CapitalizedSesConfigurationSetEventType.Bounce:
-        await handleBounce(eventItem, emailRecord);
-        break;
+    const result = await updateEmailStatus(emailRecord, event);
+    reportIgnoredBounces(result, event, emailRecord);
+    if (result.kind === 'duplicate') return;
 
-      case CapitalizedSesConfigurationSetEventType.Complaint:
-        await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-          {
-            timestamp: eventItem.complaint.timestamp,
-            status: EmailStatus.Complaint,
-            reason: eventItem.complaint.complaintSubType ?? undefined,
-          },
-        ]);
-        publishMetrics([
-          {
-            name: ConfigSetProcessorMetricName.EmailComplaint,
-            dimensions: {
-              tenantName: emailRecord.tenantName,
-              clientId: emailRecord.clientId,
-            },
-          },
-        ]);
-        break;
-
-      case CapitalizedSesConfigurationSetEventType.Delivery:
-        await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-          {
-            timestamp: eventItem.delivery.timestamp,
-            status: EmailStatus.Delivered,
-          },
-        ]);
-        publishMetrics([
-          {
-            name: ConfigSetProcessorMetricName.EmailDelivered,
-            dimensions: {
-              tenantName: emailRecord.tenantName,
-              clientId: emailRecord.clientId,
-            },
-          },
-        ]);
-        break;
-
-      case CapitalizedSesConfigurationSetEventType.Reject:
-        await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-          {
-            timestamp: new Date().toISOString(),
-            status: EmailStatus.Rejected,
-            reason: eventItem.reject.reason ?? 'Bad content',
-          },
-        ]);
-        publishMetrics([
-          {
-            name: ConfigSetProcessorMetricName.EmailRejected,
-            dimensions: {
-              tenantName: emailRecord.tenantName,
-              clientId: emailRecord.clientId,
-            },
-          },
-        ]);
-        break;
-
-      case CapitalizedSesConfigurationSetEventType.RenderingFailure:
-        await updateEmailStatus(emailRecord.emailId, emailRecord.status, [
-          {
-            timestamp: new Date().toISOString(),
-            status: EmailStatus.Rejected,
-            reason: eventItem.failure.errorMessage
-              ? `Template rendering failure "${eventItem.failure.templateName}": ${eventItem.failure.errorMessage}`
-              : `Template rendering failure "${eventItem.failure.templateName}"`,
-          },
-        ]);
-        publishMetrics([
-          {
-            name: ConfigSetProcessorMetricName.EmailRenderingFailure,
-            dimensions: {
-              tenantName: emailRecord.tenantName,
-              clientId: emailRecord.clientId,
-            },
-          },
-        ]);
-        break;
+    if (
+      eventItem.eventType === CapitalizedSesConfigurationSetEventType.Bounce &&
+      event.status === EmailStatus.HardBounce
+    ) {
+      if (
+        eventItem.bounce.bounceSubType ===
+        CapitalizedSesBounceSubType.UnsubscribedRecipient
+      ) {
+        return;
+      }
+      await addHardBouncedRecipientsToBlacklist(eventItem, emailRecord);
     }
+
+    if (result.kind !== 'status' && result.kind !== 'history') return;
+    if (
+      eventItem.eventType === CapitalizedSesConfigurationSetEventType.Bounce &&
+      event.status === EmailStatus.Delivered
+    ) {
+      // AutoReply is delivery evidence, not a bounce or a Delivery notification.
+      return;
+    }
+    const metric = {
+      [CapitalizedSesConfigurationSetEventType.Bounce]:
+        event.status === EmailStatus.HardBounce
+          ? ConfigSetProcessorMetricName.EmailHardBounce
+          : ConfigSetProcessorMetricName.EmailSoftBounce,
+      [CapitalizedSesConfigurationSetEventType.Complaint]:
+        ConfigSetProcessorMetricName.EmailComplaint,
+      [CapitalizedSesConfigurationSetEventType.Delivery]:
+        ConfigSetProcessorMetricName.EmailDelivered,
+      [CapitalizedSesConfigurationSetEventType.Reject]:
+        ConfigSetProcessorMetricName.EmailRejected,
+      [CapitalizedSesConfigurationSetEventType.RenderingFailure]:
+        ConfigSetProcessorMetricName.EmailRenderingFailure,
+    }[eventItem.eventType];
+    publishMetrics([
+      {
+        name: metric,
+        dimensions: {
+          tenantName: emailRecord.tenantName,
+          clientId: emailRecord.clientId,
+        },
+      },
+    ]);
 
     logger.info('End');
   } catch (error) {

@@ -11,6 +11,13 @@ const MailSchema = z.object({
   messageId: z.string(),
 });
 
+const SesTimestampSchema = z
+  .string()
+  .refine(
+    (value) => Number.isFinite(Date.parse(value)),
+    'Invalid SES timestamp',
+  );
+
 const BounceSchema = z.object({
   bounceType: z.enum(CapitalizedSesBounceType),
   bounceSubType: z.enum(CapitalizedSesBounceSubType).nullish(),
@@ -18,10 +25,11 @@ const BounceSchema = z.object({
   bouncedRecipients: z.array(
     z.object({
       emailAddress: z.string(), // string because could be name <email>
+      action: z.string().optional(),
       diagnosticCode: z.string().optional(),
     }),
   ),
-  timestamp: z.string(),
+  timestamp: SesTimestampSchema,
 });
 
 const ComplaintSchema = z.object({
@@ -30,13 +38,13 @@ const ComplaintSchema = z.object({
       emailAddress: z.string(), // string because could be name <email>
     }),
   ),
-  timestamp: z.string(),
+  timestamp: SesTimestampSchema,
   feedbackId: z.string(),
   complaintSubType: z.string().nullish(),
 });
 
 const DeliverySchema = z.object({
-  timestamp: z.string(),
+  timestamp: SesTimestampSchema,
 });
 
 const RejectSchema = z.object({

@@ -4,6 +4,7 @@ export enum CapitalizedSesBounceSubType {
   NoEmail = 'NoEmail',
   Suppressed = 'Suppressed',
   OnAccountSuppressionList = 'OnAccountSuppressionList',
+  AutoReply = 'AutoReply',
   MailboxFull = 'MailboxFull',
   MessageTooLarge = 'MessageTooLarge',
   CustomTimeoutExceeded = 'CustomTimeoutExceeded',
@@ -16,14 +17,6 @@ export enum CapitalizedSesBounceType {
   Permanent = 'Permanent',
   Transient = 'Transient',
 }
-
-/** Transient sub-types that are non-retryable and treated as hard bounces */
-export const CapitalizedNonRetryableTransientSubTypes =
-  new Set<CapitalizedSesBounceSubType>([
-    CapitalizedSesBounceSubType.AttachmentRejected,
-    CapitalizedSesBounceSubType.ContentRejected,
-    CapitalizedSesBounceSubType.MessageTooLarge,
-  ]);
 
 export enum CapitalizedSesConfigurationSetEventType {
   Bounce = 'Bounce',

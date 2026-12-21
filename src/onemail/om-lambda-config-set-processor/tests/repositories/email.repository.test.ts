@@ -3,6 +3,9 @@ import {
   findEmailByProviderMessageId,
   updateEmailStatus,
 } from '#repositories/email.repository';
+import { SoftBounceReason } from '#services/emailStatusTransition';
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
+import { RetryableEventError } from 'om-common/errors';
 import { EmailStatus } from 'om-common/types';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -31,9 +34,13 @@ vi.mock('om-common/repositories', () => ({
 }));
 
 describe('findEmailByProviderMessageId', () => {
-  it('queries the GSI and returns the first matching item', async () => {
-    const email = makeEmailStatusHistoryItem();
-    dynamoSend.mockResolvedValue({ Items: [email] });
+  it('looks up the email ID in the GSI, then uses a strongly consistent base-table read', async () => {
+    const email = makeEmailStatusHistoryItem({
+      providerMessageId: 'ses-msg-1',
+    });
+    dynamoSend
+      .mockResolvedValueOnce({ Items: [{ emailId: email.emailId }] })
+      .mockResolvedValueOnce({ Item: email });
 
     const result = await findEmailByProviderMessageId('ses-msg-1');
 
@@ -49,7 +56,29 @@ describe('findEmailByProviderMessageId', () => {
       },
       0,
     );
+    expectCommandInput(
+      dynamoSend,
+      {
+        TableName: 'email-table',
+        Key: { emailId: email.emailId },
+        ConsistentRead: true,
+      },
+      1,
+    );
     expect(publishMetrics).not.toHaveBeenCalled();
+  });
+
+  it('does not process a stale GSI hit after a legacy resend changes provider IDs', async () => {
+    dynamoSend
+      .mockResolvedValueOnce({ Items: [{ emailId: 'email-1' }] })
+      .mockResolvedValueOnce({
+        Item: makeEmailStatusHistoryItem({ providerMessageId: 'new-id' }),
+      });
+
+    await expect(
+      findEmailByProviderMessageId('old-id'),
+    ).resolves.toBeUndefined();
+    expect(publishMetrics).toHaveBeenCalledWith([{ name: 'EmailNotFound' }]);
   });
 
   it('returns undefined and publishes EmailNotFound when no item exists', async () => {
@@ -72,117 +101,148 @@ describe('findEmailByProviderMessageId', () => {
 });
 
 describe('updateEmailStatus', () => {
-  it('sends an UpdateCommand with the latest status and history entries', async () => {
-    dynamoSend.mockResolvedValue({});
+  const providerMessageId = 'ses-msg-1';
+  const delivery = {
+    status: EmailStatus.Delivered,
+    changedAt: '2025-06-01T12:00:00Z',
+    providerMessageId,
+  };
+  const failure = {
+    status: EmailStatus.SoftBounce,
+    changedAt: '2025-06-01T13:00:00+00:00',
+    reason: SoftBounceReason.Failure,
+    providerMessageId,
+    feedbackId: 'failure-1',
+  };
+  const softBounced = makeEmailStatusHistoryItem({
+    providerMessageId,
+    status: failure.status,
+    updatedAt: failure.changedAt,
+    history: [failure],
+  });
+  const conflict = new ConditionalCheckFailedException({
+    $metadata: {},
+    message: 'Conflict',
+  });
 
-    await updateEmailStatus('email-1', EmailStatus.Dispatched, [
-      {
-        timestamp: '2025-06-01T12:00:00Z',
-        status: EmailStatus.Delivered,
-      },
-    ]);
+  it('atomically writes status, SES timestamp and history against the legacy snapshot', async () => {
+    const provisional = { ...failure, reason: SoftBounceReason.Ambiguous };
+    const legacy = {
+      ...softBounced,
+      updatedAt: undefined,
+      history: [provisional],
+    };
+    dynamoSend.mockResolvedValueOnce({});
 
-    expect(dynamoSend).toHaveBeenCalledTimes(1);
+    await expect(updateEmailStatus(legacy, delivery)).resolves.toEqual({
+      kind: 'status',
+      ignoredBounces: [provisional],
+    });
+
     expectCommandInput(
       dynamoSend,
       {
-        TableName: 'email-table',
-        Key: { emailId: 'email-1' },
-        ExpressionAttributeValues: expect.objectContaining({
+        UpdateExpression:
+          'SET #history = :history, #status = :status, #updatedAt = :updatedAt',
+        ConditionExpression:
+          '#providerMessageId = :previous_providerMessageId AND #status = :previous_status AND attribute_not_exists(#updatedAt) AND #history = :previous_history',
+        ExpressionAttributeValues: {
+          ':history': [delivery],
           ':status': EmailStatus.Delivered,
-          ':updatedAt': '2025-06-01T12:00:00Z',
-        }),
+          ':updatedAt': delivery.changedAt,
+          ':previous_providerMessageId': providerMessageId,
+          ':previous_status': EmailStatus.SoftBounce,
+          ':previous_history': [provisional],
+        },
       },
       0,
     );
   });
 
-  it('selects the update with the latest timestamp as current status', async () => {
-    dynamoSend.mockResolvedValue({});
+  it('only writes history for early Delivery on known failure and replans after a history-only race', async () => {
+    const racingHistory = [
+      failure,
+      { ...delivery, changedAt: '2025-06-01T11:00:00Z' },
+    ];
+    dynamoSend
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({
+        Item: { ...softBounced, history: racingHistory },
+      })
+      .mockResolvedValueOnce({});
 
-    await updateEmailStatus('email-1', EmailStatus.Dispatched, [
-      {
-        timestamp: '2025-06-01T10:00:00Z',
-        status: EmailStatus.SoftBounce,
-        reason: 'MailboxFull',
-      },
-      {
-        timestamp: '2025-06-01T12:00:00Z',
-        status: EmailStatus.Queued,
-        reason: 'retry',
-      },
-    ]);
-
-    expect(dynamoSend).toHaveBeenCalledTimes(1);
+    await expect(
+      updateEmailStatus(softBounced, delivery),
+    ).resolves.toMatchObject({ kind: 'history' });
     expectCommandInput(
       dynamoSend,
       {
-        ExpressionAttributeValues: expect.objectContaining({
-          ':status': EmailStatus.Queued,
-          ':updatedAt': '2025-06-01T12:00:00Z',
-        }),
+        UpdateExpression: 'SET #history = :history',
+        ConditionExpression:
+          '#providerMessageId = :previous_providerMessageId AND #status = :previous_status AND #updatedAt = :previous_updatedAt AND #history = :previous_history',
+        ExpressionAttributeValues: {
+          ':history': [...racingHistory, delivery],
+          ':previous_providerMessageId': providerMessageId,
+          ':previous_status': EmailStatus.SoftBounce,
+          ':previous_updatedAt': failure.changedAt,
+          ':previous_history': racingHistory,
+        },
       },
-      0,
+      2,
     );
   });
 
-  it('returns early without sending when updates array is empty', async () => {
-    await updateEmailStatus('email-1', EmailStatus.Dispatched, []);
+  it('does not retry a stale Delivery write if a Complaint wins the race', async () => {
+    const dispatched = { ...softBounced, status: EmailStatus.Dispatched };
+    dynamoSend.mockRejectedValueOnce(conflict).mockResolvedValueOnce({
+      Item: { ...softBounced, status: EmailStatus.Complaint },
+    });
 
-    expect(dynamoSend).not.toHaveBeenCalled();
+    await expect(
+      updateEmailStatus(dispatched, delivery),
+    ).resolves.toMatchObject({ kind: 'blocked' });
+    expect(dynamoSend).toHaveBeenCalledTimes(2);
   });
 
-  it('skips Delivered update when current status is not Dispatched', async () => {
-    await updateEmailStatus('email-1', EmailStatus.Complaint, [
-      {
-        timestamp: '2025-06-01T12:00:00Z',
-        status: EmailStatus.Delivered,
-      },
-    ]);
+  it('does not duplicate Delivery if the same history-only update wins the race', async () => {
+    dynamoSend.mockRejectedValueOnce(conflict).mockResolvedValueOnce({
+      Item: { ...softBounced, history: [failure, delivery] },
+    });
 
-    expect(dynamoSend).not.toHaveBeenCalled();
+    await expect(updateEmailStatus(softBounced, delivery)).resolves.toEqual({
+      kind: 'duplicate',
+    });
+    expect(dynamoSend).toHaveBeenCalledTimes(2);
   });
 
-  it('allows Delivered update when current status is Dispatched', async () => {
-    dynamoSend.mockResolvedValue({});
+  it('returns a retryable error to SQS when a conditional conflict persists', async () => {
+    dynamoSend
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({ Item: softBounced })
+      .mockRejectedValueOnce(conflict)
+      .mockResolvedValueOnce({ Item: softBounced })
+      .mockRejectedValueOnce(conflict);
 
-    await updateEmailStatus('email-1', EmailStatus.Dispatched, [
-      {
-        timestamp: '2025-06-01T12:00:00Z',
-        status: EmailStatus.Delivered,
-      },
-    ]);
-
-    expect(dynamoSend).toHaveBeenCalledTimes(1);
+    await expect(
+      updateEmailStatus(softBounced, delivery),
+    ).rejects.toBeInstanceOf(RetryableEventError);
   });
 
-  it('maps reason to undefined when null', async () => {
-    dynamoSend.mockResolvedValue({});
-
-    await updateEmailStatus('email-1', EmailStatus.Dispatched, [
-      {
-        timestamp: '2025-06-01T12:00:00Z',
-        status: EmailStatus.Rejected,
-        reason: null,
-      },
-    ]);
-
-    expectCommandInput(
-      dynamoSend,
-      {
-        ExpressionAttributeValues: expect.objectContaining({
-          ':newHistoryItems': [
-            {
-              status: EmailStatus.Rejected,
-              changedAt: '2025-06-01T12:00:00Z',
-              reason: undefined,
-            },
-          ],
-        }),
-      },
-      0,
-    );
-  });
+  it.each([
+    { history: [] },
+    { history: [failure, { ...failure, changedAt: '2025-06-01T12:30:00Z' }] },
+  ])(
+    'leaves a legacy record unchanged when its timestamp is not unique (%j)',
+    async ({ history }) => {
+      await expect(
+        updateEmailStatus(
+          { ...softBounced, updatedAt: undefined, history },
+          delivery,
+        ),
+      ).resolves.toMatchObject({ kind: 'unknown-timestamp' });
+      expect(dynamoSend).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe('batchUpdateEmailStatuses', () => {

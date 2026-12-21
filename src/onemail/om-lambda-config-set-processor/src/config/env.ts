@@ -10,14 +10,6 @@ export default {
     blacklistDbTable:
       process.env.AWS_BLACKLIST_DB_TABLE ??
       throwMissingRequiredEnvVar('AWS_BLACKLIST_DB_TABLE'),
-    sqs: {
-      highPriorityQueueUrl:
-        process.env.SQS_HIGH_PRIORITY_QUEUE_URL ??
-        throwMissingRequiredEnvVar('SQS_HIGH_PRIORITY_QUEUE_URL'),
-      lowPriorityQueueUrl:
-        process.env.SQS_LOW_PRIORITY_QUEUE_URL ??
-        throwMissingRequiredEnvVar('SQS_LOW_PRIORITY_QUEUE_URL'),
-    },
   },
 };
 
