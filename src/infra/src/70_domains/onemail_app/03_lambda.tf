@@ -293,8 +293,6 @@ module "lambda_set_processor" {
     SERVICE_PREFIX                   = "${local.project_nodomain}"
     NODE_ENV                         = "production"
     POWERTOOLS_LOG_LEVEL             = "DEBUG"
-    SQS_HIGH_PRIORITY_QUEUE_URL      = data.aws_sqs_queue.high_priority.url
-    SQS_LOW_PRIORITY_QUEUE_URL       = data.aws_sqs_queue.low_priority.url
     AWS_BLACKLIST_DB_TABLE           = data.aws_dynamodb_table.Blacklist.name
 
   }
