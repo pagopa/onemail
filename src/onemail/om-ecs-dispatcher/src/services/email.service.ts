@@ -382,7 +382,7 @@ export const getEmailStatus = async (
       .map(({ status, changedAt, reason }) => ({
         status,
         changedAt,
-        ...(reason === undefined ? {} : { reason }),
+        reason,
       }))
       .sort(
         (a, b) =>

@@ -1027,6 +1027,7 @@ describe('email.service - getEmailStatus public projection', () => {
             {
               status: EmailStatus.Dispatched,
               changedAt: '2026-01-01T10:01:00.000Z',
+              reason: undefined,
             },
           ],
           attempts: 1,
