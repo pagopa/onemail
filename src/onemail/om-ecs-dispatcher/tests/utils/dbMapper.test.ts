@@ -3,6 +3,7 @@ import {
   mapEmailLowPriorityToDbItem,
   mapEmailTransactionalToDbItem,
 } from '#utils/dbMapper';
+import { EmailStatus } from 'om-common/types';
 import { SES_SIMULATOR } from 'om-common/utils';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +18,7 @@ const randomUUID = vi.hoisted(() => vi.fn());
 vi.mock('node:crypto', () => ({ randomUUID }));
 
 describe('dbMapper', () => {
-  it('sets the TTL from creation time for high and low priority emails', () => {
+  it('sets the TTL and initial status timestamps for high and low priority emails', () => {
     const now = new Date('2026-11-06T10:00:00.999Z');
     vi.useFakeTimers();
     vi.setSystemTime(now);
@@ -31,16 +32,26 @@ describe('dbMapper', () => {
         false,
       );
       const low = mapEmailLowPriorityToDbItem(
-        makeLowPriorityEmailDto(),
+        makeLowPriorityEmailDto({
+          sendingInfo: [
+            { to: { email: 'first@example.com' } },
+            { to: { email: 'second@example.com' } },
+          ],
+        }),
         'request-low',
         makeTenantConfiguration(),
         false,
       );
-      expect(high.expiration_time).toBe(expectedExpiration);
-      expect(low.length).toBeGreaterThan(0);
-      expect(
-        low.every((email) => email.expiration_time === expectedExpiration),
-      ).toBe(true);
+      expect(low).toHaveLength(2);
+      for (const email of [high, ...low]) {
+        expect(email).toMatchObject({
+          expiration_time: expectedExpiration,
+          updatedAt: now.toISOString(),
+          history: [
+            { status: EmailStatus.Queued, changedAt: now.toISOString() },
+          ],
+        });
+      }
     } finally {
       vi.useRealTimers();
     }

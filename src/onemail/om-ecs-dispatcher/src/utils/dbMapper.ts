@@ -59,6 +59,7 @@ export function mapEmailLowPriorityToDbItem(
       requestId: requestId,
       priority: lowPriority,
       status: initialStatus,
+      updatedAt: now,
       history: [
         {
           status: initialStatus,
@@ -129,6 +130,7 @@ export function mapEmailTransactionalToDbItem(
     requestId: requestId,
     priority: highPriority,
     status: initialStatus,
+    updatedAt: now,
     history: [
       {
         status: initialStatus,
