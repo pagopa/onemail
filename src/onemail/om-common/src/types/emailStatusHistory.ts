@@ -58,6 +58,7 @@ export interface EmailStatusHistoryItem {
   expiration_time?: number;
   priority: EmailPriority;
   status: EmailStatus;
+  updatedAt?: string;
   history: EmailEvent[];
   content: DbEmailContent;
   tag?: string[];
