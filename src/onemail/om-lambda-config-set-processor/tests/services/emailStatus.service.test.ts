@@ -82,7 +82,7 @@ const makeSoftBounce = (
       kind === 'failure'
         ? {
             ...recipient,
-            emailAddress: 'User Name <user@EXAMPLE.COM>',
+            emailAddress: 'User Name <USER@EXAMPLE.COM>',
             action: 'failed',
           }
         : recipient,

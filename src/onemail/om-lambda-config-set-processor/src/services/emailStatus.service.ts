@@ -35,6 +35,7 @@ import {
   publishMetrics,
 } from 'om-common/repositories';
 import { EmailStatus } from 'om-common/types';
+import { extractEmailAddress } from 'om-common/utils';
 
 const logger = getLogger();
 
@@ -113,14 +114,6 @@ const validateRecord = (record: SQSRecord): ConfSetEventItem => {
   return result.data;
 };
 
-const normalizeAddress = (address: string): string => {
-  const mailbox = (address.match(/<([^<>]+)>\s*$/)?.[1] ?? address).trim();
-  const domainStart = mailbox.lastIndexOf('@') + 1;
-  return (
-    mailbox.slice(0, domainStart) + mailbox.slice(domainStart).toLowerCase()
-  );
-};
-
 const toStatusEvent = (
   event: ConfSetEventItem,
   recipient: string,
@@ -159,10 +152,10 @@ const toStatusEvent = (
         };
       }
 
-      const target = normalizeAddress(recipient);
+      const target = extractEmailAddress(recipient);
       const failed = bouncedRecipients.some(
         ({ emailAddress, action }) =>
-          action === 'failed' && normalizeAddress(emailAddress) === target,
+          action === 'failed' && extractEmailAddress(emailAddress) === target,
       );
       return {
         ...bounce,
