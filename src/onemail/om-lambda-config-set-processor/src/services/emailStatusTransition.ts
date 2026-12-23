@@ -9,9 +9,7 @@ export const SoftBounceReason = {
   Undetermined: 'SesUndetermined',
 } as const;
 
-export type SesStatusEvent = EmailEvent & {
-  feedbackId?: string;
-};
+export type SesStatusEvent = EmailEvent;
 
 type Transition =
   | {

@@ -120,14 +120,9 @@ const toStatusEvent = (
 ): SesStatusEvent => {
   switch (event.eventType) {
     case CapitalizedSesConfigurationSetEventType.Bounce: {
-      const {
-        bounceType,
-        bounceSubType,
-        bouncedRecipients,
-        timestamp,
-        feedbackId,
-      } = event.bounce;
-      const bounce = { feedbackId, changedAt: timestamp };
+      const { bounceType, bounceSubType, bouncedRecipients, timestamp } =
+        event.bounce;
+      const bounce = { changedAt: timestamp };
       if (bounceType === CapitalizedSesBounceType.Permanent) {
         return {
           ...bounce,
@@ -164,7 +159,6 @@ const toStatusEvent = (
     }
     case CapitalizedSesConfigurationSetEventType.Complaint:
       return {
-        feedbackId: event.complaint.feedbackId,
         changedAt: event.complaint.timestamp,
         status: EmailStatus.Complaint,
         reason: event.complaint.complaintSubType ?? undefined,
@@ -190,6 +184,14 @@ const toStatusEvent = (
       };
     }
   }
+};
+
+const getFeedbackId = (event: ConfSetEventItem): string | undefined => {
+  if (event.eventType === CapitalizedSesConfigurationSetEventType.Bounce)
+    return event.bounce.feedbackId;
+  if (event.eventType === CapitalizedSesConfigurationSetEventType.Complaint)
+    return event.complaint.feedbackId;
+  return undefined;
 };
 
 const addHardBouncedRecipientsToBlacklist = async (
@@ -224,7 +226,6 @@ const reportIgnoredBounces = (
     ) {
       logger.info('SES bounce not applied to email status', {
         emailId: emailRecord.emailId,
-        feedbackId: event.feedbackId,
         outcome: result.kind,
       });
       publishMetrics([
@@ -253,7 +254,6 @@ const reportIgnoredBounces = (
     logger.info('Ignoring provisional SES bounce', {
       emailId: emailRecord.emailId,
       providerMessageId: emailRecord.providerMessageId,
-      feedbackId: bounce.feedbackId,
       reason: bounce.reason,
     });
     publishMetrics([
@@ -354,6 +354,11 @@ export const sqsEventHandler = async (record: SQSRecord): Promise<void> => {
     }
 
     const event = toStatusEvent(eventItem, emailRecord.content.to.email);
+    logger.info('SES event received', {
+      emailId: emailRecord.emailId,
+      eventType: eventItem.eventType,
+      feedbackId: getFeedbackId(eventItem),
+    });
     if (isRepeatedEvent(emailRecord, event)) return;
     await checkIfMaxInternalAttemptsReached(currentAttempt, emailRecord, event);
 
