@@ -676,6 +676,10 @@ describe('existing event processing', () => {
       expect(publishMetrics).toHaveBeenCalledWith([
         expect.objectContaining({ name: metric }),
       ]);
+
+      publishMetrics.mockClear();
+      await sqsEventHandler(makeQueueRecord(event)); // redelivery
+      expect(publishMetrics).not.toHaveBeenCalled();
     },
   );
 });

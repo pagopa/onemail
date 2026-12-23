@@ -118,7 +118,6 @@ const toStatusEvent = (
   event: ConfSetEventItem,
   recipient: string,
 ): SesStatusEvent => {
-  const providerMessageId = event.mail.messageId;
   switch (event.eventType) {
     case CapitalizedSesConfigurationSetEventType.Bounce: {
       const {
@@ -128,7 +127,7 @@ const toStatusEvent = (
         timestamp,
         feedbackId,
       } = event.bounce;
-      const bounce = { providerMessageId, feedbackId, changedAt: timestamp };
+      const bounce = { feedbackId, changedAt: timestamp };
       if (bounceType === CapitalizedSesBounceType.Permanent) {
         return {
           ...bounce,
@@ -165,7 +164,6 @@ const toStatusEvent = (
     }
     case CapitalizedSesConfigurationSetEventType.Complaint:
       return {
-        providerMessageId,
         feedbackId: event.complaint.feedbackId,
         changedAt: event.complaint.timestamp,
         status: EmailStatus.Complaint,
@@ -173,7 +171,6 @@ const toStatusEvent = (
       };
     case CapitalizedSesConfigurationSetEventType.Delivery:
       return {
-        providerMessageId,
         changedAt: event.delivery.timestamp,
         status: EmailStatus.Delivered,
       };
@@ -255,7 +252,7 @@ const reportIgnoredBounces = (
   for (const bounce of ignoredBounces) {
     logger.info('Ignoring provisional SES bounce', {
       emailId: emailRecord.emailId,
-      providerMessageId: bounce.providerMessageId,
+      providerMessageId: emailRecord.providerMessageId,
       feedbackId: bounce.feedbackId,
       reason: bounce.reason,
     });

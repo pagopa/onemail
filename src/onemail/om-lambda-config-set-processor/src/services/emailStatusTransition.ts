@@ -11,7 +11,6 @@ export const SoftBounceReason = {
 
 export type SesStatusEvent = EmailEvent & {
   feedbackId?: string;
-  providerMessageId?: string;
 };
 
 type Transition =
@@ -43,22 +42,17 @@ const isOlderThanCurrentComplaint = (
 ): boolean =>
   item.status === EmailStatus.Complaint && timestamp(event) <= previousTime;
 
+// A redelivered SES event keeps its original timestamp. The reason tells an
+// AutoReply-inferred delivery apart from a real Delivery.
 export const isRepeatedEvent = (
   item: EmailStatusHistoryItem,
   event: SesStatusEvent,
 ): boolean =>
   item.history?.some(
-    (previous: SesStatusEvent) =>
+    (previous) =>
       previous.status === event.status &&
-      ((event.feedbackId !== undefined &&
-        previous.feedbackId === event.feedbackId &&
-        previous.providerMessageId === event.providerMessageId) ||
-        (event.status === EmailStatus.Delivered &&
-          !isAutoReply(event) &&
-          !isAutoReply(previous) &&
-          previous.changedAt === event.changedAt &&
-          (previous.providerMessageId === undefined ||
-            previous.providerMessageId === event.providerMessageId))),
+      previous.changedAt === event.changedAt &&
+      previous.reason === event.reason,
   ) ?? false;
 
 type Decision =
@@ -67,11 +61,6 @@ type Decision =
   | 'history'
   | 'ignored-bounce'
   | 'blocked';
-
-const isSameAttempt = (
-  first: SesStatusEvent,
-  second: SesStatusEvent,
-): boolean => first.providerMessageId === second.providerMessageId;
 
 const currentTimestamp = (item: EmailStatusHistoryItem): number => {
   if (item.updatedAt !== undefined) return Date.parse(item.updatedAt);
@@ -86,12 +75,10 @@ const canReplaceProvisional = (
 ): boolean => {
   if (timestamp(event) >= previousTime) return true;
 
-  // Compare the failure against the state before this attempt's provisional bounces.
+  // Compare the failure against the state before the provisional bounces.
   const predecessor = [...(item.history ?? [])]
     .reverse()
-    .find(
-      (entry) => !isSameAttempt(entry, event) || !isProvisionalBounce(entry),
-    );
+    .find((entry) => !isProvisionalBounce(entry));
   return (
     !predecessor ||
     predecessor.status === EmailStatus.Dispatched ||
@@ -112,7 +99,6 @@ const shouldIgnoreProvisionalBounce = (
 
 const findCurrentOutcome = (
   item: EmailStatusHistoryItem,
-  event: SesStatusEvent,
   previousTime: number,
 ): SesStatusEvent | undefined => {
   if (
@@ -122,9 +108,7 @@ const findCurrentOutcome = (
     return undefined;
   return item.history?.find(
     (entry: SesStatusEvent) =>
-      isSameAttempt(entry, event) &&
-      timestamp(entry) === previousTime &&
-      entry.status === item.status,
+      timestamp(entry) === previousTime && entry.status === item.status,
   );
 };
 
@@ -154,7 +138,7 @@ const decideStatusChange = (
   if (item.status === EmailStatus.Dispatched) return 'status';
 
   const eventTime = timestamp(event);
-  const currentOutcome = findCurrentOutcome(item, event, previousTime);
+  const currentOutcome = findCurrentOutcome(item, previousTime);
   const currentBounce =
     item.status === EmailStatus.SoftBounce ? currentOutcome : undefined;
   const currentIsAutoReply =
@@ -232,17 +216,13 @@ export const planEmailStatusTransition = (
   if (decision === 'ignored-bounce' || decision === 'blocked')
     return { kind: decision };
 
-  const sameAttempt = (entry: SesStatusEvent): boolean =>
-    isSameAttempt(entry, event);
   const supersededBounce = (entry: SesStatusEvent): boolean =>
     decision !== 'status' &&
-    sameAttempt(entry) &&
     isProvisionalBounce(entry) &&
     (isAutoReply(event) || timestamp(entry) > eventTime);
   const supersededAutoReply = (entry: SesStatusEvent): boolean =>
     event.status === EmailStatus.Delivered &&
     !isAutoReply(event) &&
-    sameAttempt(entry) &&
     isAutoReply(entry);
   const history = item.history ?? [];
   return {

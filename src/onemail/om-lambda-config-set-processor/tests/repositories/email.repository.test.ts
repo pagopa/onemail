@@ -105,13 +105,11 @@ describe('updateEmailStatus', () => {
   const delivery = {
     status: EmailStatus.Delivered,
     changedAt: '2025-06-01T12:00:00Z',
-    providerMessageId,
   };
   const failure = {
     status: EmailStatus.SoftBounce,
     changedAt: '2025-06-01T13:00:00+00:00',
     reason: SoftBounceReason.Failure,
-    providerMessageId,
     feedbackId: 'failure-1',
   };
   const softBounced = makeEmailStatusHistoryItem({
