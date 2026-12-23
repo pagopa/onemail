@@ -194,6 +194,19 @@ describe('SES status reconciliation', () => {
     },
   );
 
+  it('moves a provisional bounce to Delivered when a Delivery with a later SES timestamp arrives', async () => {
+    const later = '2025-01-01T13:00:00Z';
+    for (const event of [
+      ambiguous,
+      makeDeliveryEvent(providerMessageId, later),
+    ])
+      await sqsEventHandler(makeQueueRecord(event));
+    expect(email).toMatchObject({
+      status: EmailStatus.Delivered,
+      updatedAt: later,
+    });
+  });
+
   it.each([
     [delivery, failure],
     [failure, delivery],

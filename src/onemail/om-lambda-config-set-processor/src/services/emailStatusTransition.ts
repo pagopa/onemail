@@ -124,8 +124,8 @@ const decideDelivery = (
       : 'blocked';
   }
   if (currentIsAutoReply) return 'reconcile';
+  if (currentBounce && isProvisionalBounce(currentBounce)) return 'reconcile';
   if (!currentBounce || timestamp(event) >= previousTime) return 'blocked';
-  if (isProvisionalBounce(currentBounce)) return 'reconcile';
   return isExplicitFailure(currentBounce) ? 'history' : 'blocked';
 };
 
