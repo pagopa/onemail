@@ -1,5 +1,19 @@
 monitoring
-dashboard 
+dashboard
+
+## Campaign dashboard data
+
+The CloudWatch dashboards are deployed per environment and region. The
+campaign-focused widgets use the following metrics; the SES Account dashboard
+is linked for sending-quota details:
+
+| Data | Source | Unit / details |
+| --- | --- | --- |
+| SES send outcomes and retries | Config-set-processor custom metrics | Events per 5 minutes |
+| SQS backlog and oldest message age | `AWS/SQS` | Messages / seconds, maximum per minute |
+| Lambda invocations and throttles | `AWS/Lambda` | Invocations / throttles per minute |
+| Lambda duration | `AWS/Lambda` | Milliseconds, average and maximum per minute |
+| SES sending quotas | SES Account dashboard | Direct console link |
 
 ## Email retention alarms
 
