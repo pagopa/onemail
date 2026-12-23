@@ -3,10 +3,9 @@ import type { EmailEvent, EmailStatusHistoryItem } from 'om-common/types';
 import { CapitalizedSesBounceSubType } from '#types/ses.type';
 import { EmailStatus } from 'om-common/types';
 
-export const SoftBounceReason = {
+export const SoftBounceClassification = {
   Failure: 'TransientFailure',
   Ambiguous: 'TransientAmbiguous',
-  Undetermined: 'SesUndetermined',
 } as const;
 
 export type SesStatusEvent = EmailEvent;
@@ -19,17 +18,23 @@ type Transition =
     }
   | { kind: 'ignored-bounce' | 'duplicate' | 'blocked' | 'unknown-timestamp' };
 
-const isProvisionalBounce = ({ status, reason }: SesStatusEvent): boolean =>
+const isProvisionalBounce = ({
+  status,
+  classification,
+}: SesStatusEvent): boolean =>
   status === EmailStatus.SoftBounce &&
-  (reason === SoftBounceReason.Ambiguous ||
-    reason === SoftBounceReason.Undetermined);
+  classification === SoftBounceClassification.Ambiguous;
 
-const isExplicitFailure = ({ status, reason }: SesStatusEvent): boolean =>
-  status === EmailStatus.SoftBounce && reason === SoftBounceReason.Failure;
+const isExplicitFailure = ({
+  status,
+  classification,
+}: SesStatusEvent): boolean =>
+  status === EmailStatus.SoftBounce &&
+  classification === SoftBounceClassification.Failure;
 
-const isAutoReply = ({ status, reason }: SesStatusEvent): boolean =>
+const isAutoReply = ({ status, classification }: SesStatusEvent): boolean =>
   status === EmailStatus.Delivered &&
-  reason === CapitalizedSesBounceSubType.AutoReply;
+  classification === CapitalizedSesBounceSubType.AutoReply;
 
 const timestamp = (event: EmailEvent): number => Date.parse(event.changedAt);
 
@@ -40,7 +45,7 @@ const isOlderThanCurrentComplaint = (
 ): boolean =>
   item.status === EmailStatus.Complaint && timestamp(event) <= previousTime;
 
-// A redelivered SES event keeps its original timestamp. The reason tells an
+// A redelivered SES event keeps its original timestamp. The classification tells an
 // AutoReply-inferred delivery apart from a real Delivery.
 export const isRepeatedEvent = (
   item: EmailStatusHistoryItem,
@@ -50,7 +55,7 @@ export const isRepeatedEvent = (
     (previous) =>
       previous.status === event.status &&
       previous.changedAt === event.changedAt &&
-      previous.reason === event.reason,
+      previous.classification === event.classification,
   ) ?? false;
 
 type Decision =

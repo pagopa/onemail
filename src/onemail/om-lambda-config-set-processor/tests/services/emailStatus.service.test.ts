@@ -1,7 +1,7 @@
 import type { EmailStatusHistoryItem } from 'om-common/types';
 
 import { sqsEventHandler } from '#services/emailStatus.service';
-import { SoftBounceReason } from '#services/emailStatusTransition';
+import { SoftBounceClassification } from '#services/emailStatusTransition';
 import {
   CapitalizedSesBounceSubType,
   CapitalizedSesBounceType,
@@ -129,7 +129,11 @@ beforeEach(() => {
 const outcomes = () =>
   email?.history
     .filter(({ status }) => status !== EmailStatus.Dispatched)
-    .map(({ status, changedAt, reason }) => ({ status, changedAt, reason }))
+    .map(({ status, changedAt, classification }) => ({
+      status,
+      changedAt,
+      classification,
+    }))
     .sort((a, b) => Date.parse(b.changedAt) - Date.parse(a.changedAt));
 const deliveryOutcome = {
   status: EmailStatus.Delivered,
@@ -138,7 +142,7 @@ const deliveryOutcome = {
 const failureOutcome = {
   status: EmailStatus.SoftBounce,
   changedAt: failureTime,
-  reason: SoftBounceReason.Failure,
+  classification: SoftBounceClassification.Failure,
 };
 const delivered = async () => sqsEventHandler(makeQueueRecord(delivery));
 const ignoredMetric = {
@@ -152,12 +156,15 @@ const ignoredMetric = {
 
 describe('SES status reconciliation', () => {
   it.each([
-    { event: failure, reason: SoftBounceReason.Failure },
-    { event: ambiguous, reason: SoftBounceReason.Ambiguous },
-    { event: undetermined, reason: SoftBounceReason.Undetermined },
+    { event: failure, classification: SoftBounceClassification.Failure },
+    { event: ambiguous, classification: SoftBounceClassification.Ambiguous },
+    {
+      event: undetermined,
+      classification: SoftBounceClassification.Ambiguous,
+    },
   ])(
-    'records a soft bounce from Dispatched as $reason',
-    async ({ event, reason }) => {
+    'records a soft bounce from Dispatched as $classification with the SES reason',
+    async ({ event, classification }) => {
       email = startAt(EmailStatus.Dispatched, '2025-01-01T13:00:00Z');
       await sqsEventHandler(makeQueueRecord(event));
       expect(email).toMatchObject({
@@ -168,9 +175,12 @@ describe('SES status reconciliation', () => {
         {
           status: EmailStatus.SoftBounce,
           changedAt: event.bounce.timestamp,
-          reason,
+          classification,
         },
       ]);
+      expect(email?.history.at(-1)?.reason).toBe(
+        CapitalizedSesBounceSubType.AttachmentRejected,
+      );
       expect(addToBlacklist).not.toHaveBeenCalled();
     },
   );
@@ -359,7 +369,7 @@ describe('SES Transient AutoReply', () => {
   const inferredDelivery = {
     status: EmailStatus.Delivered,
     changedAt: autoReplyTime,
-    reason: 'AutoReply',
+    classification: 'AutoReply',
   };
   const expectInferredDelivery = () => {
     expect(email).toMatchObject({

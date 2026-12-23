@@ -48,6 +48,7 @@ export interface EmailEvent {
   status: EmailStatus;
   changedAt: string; // Timestamp
   reason?: string;
+  classification?: string; // Internal outcome used by the status rules, never exposed
 }
 
 export interface EmailStatusHistoryItem {

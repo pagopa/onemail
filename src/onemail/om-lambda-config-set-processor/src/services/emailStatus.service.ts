@@ -18,7 +18,7 @@ import {
   isRepeatedEvent,
   planEmailStatusTransition,
   type SesStatusEvent,
-  SoftBounceReason,
+  SoftBounceClassification,
 } from '#services/emailStatusTransition';
 import {
   CapitalizedSesBounceSubType,
@@ -122,27 +122,29 @@ const toStatusEvent = (
     case CapitalizedSesConfigurationSetEventType.Bounce: {
       const { bounceType, bounceSubType, bouncedRecipients, timestamp } =
         event.bounce;
-      const bounce = { changedAt: timestamp };
+      const bounce = {
+        changedAt: timestamp,
+        reason: bounceSubType ?? undefined,
+      };
       if (bounceType === CapitalizedSesBounceType.Permanent) {
         return {
           ...bounce,
           status: EmailStatus.HardBounce,
-          reason: bounceSubType ?? undefined,
         };
       }
       if (bounceType === CapitalizedSesBounceType.Undetermined) {
         return {
           ...bounce,
           status: EmailStatus.SoftBounce,
-          reason: SoftBounceReason.Undetermined,
+          classification: SoftBounceClassification.Ambiguous,
         };
       }
 
       if (bounceSubType === CapitalizedSesBounceSubType.AutoReply) {
         return {
-          ...bounce,
+          changedAt: timestamp,
           status: EmailStatus.Delivered,
-          reason: bounceSubType,
+          classification: CapitalizedSesBounceSubType.AutoReply,
         };
       }
 
@@ -154,7 +156,9 @@ const toStatusEvent = (
       return {
         ...bounce,
         status: EmailStatus.SoftBounce,
-        reason: failed ? SoftBounceReason.Failure : SoftBounceReason.Ambiguous,
+        classification: failed
+          ? SoftBounceClassification.Failure
+          : SoftBounceClassification.Ambiguous,
       };
     }
     case CapitalizedSesConfigurationSetEventType.Complaint:
@@ -278,6 +282,7 @@ const reportIgnoredBounces = (
       emailId: emailRecord.emailId,
       providerMessageId: emailRecord.providerMessageId,
       reason: bounce.reason,
+      classification: bounce.classification,
     });
     publishMetrics([
       {

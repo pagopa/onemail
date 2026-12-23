@@ -3,7 +3,7 @@ import {
   findEmailByProviderMessageId,
   updateEmailStatus,
 } from '#repositories/email.repository';
-import { SoftBounceReason } from '#services/emailStatusTransition';
+import { SoftBounceClassification } from '#services/emailStatusTransition';
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { RetryableEventError } from 'om-common/errors';
 import { EmailStatus } from 'om-common/types';
@@ -109,8 +109,7 @@ describe('updateEmailStatus', () => {
   const failure = {
     status: EmailStatus.SoftBounce,
     changedAt: '2025-06-01T13:00:00+00:00',
-    reason: SoftBounceReason.Failure,
-    feedbackId: 'failure-1',
+    classification: SoftBounceClassification.Failure,
   };
   const softBounced = makeEmailStatusHistoryItem({
     providerMessageId,
@@ -124,7 +123,10 @@ describe('updateEmailStatus', () => {
   });
 
   it('atomically writes status, SES timestamp and history against the legacy snapshot', async () => {
-    const provisional = { ...failure, reason: SoftBounceReason.Ambiguous };
+    const provisional = {
+      ...failure,
+      classification: SoftBounceClassification.Ambiguous,
+    };
     const legacy = {
       ...softBounced,
       updatedAt: undefined,
