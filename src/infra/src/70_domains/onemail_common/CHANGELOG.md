@@ -1,5 +1,11 @@
 # infra-domains-onemail-common
 
+## 1.25.7
+
+### Patch Changes
+
+- 88b80c5: Campaign subscription management
+
 ## 1.25.6
 
 ### Patch Changes

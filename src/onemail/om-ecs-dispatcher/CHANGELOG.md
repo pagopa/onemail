@@ -1,5 +1,11 @@
 # om-ecs-dispatcher
 
+## 1.13.3
+
+### Patch Changes
+
+- 8bba06f: bump sanitize-html
+
 ## 1.13.2
 
 ### Patch Changes
