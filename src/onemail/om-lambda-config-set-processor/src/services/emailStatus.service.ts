@@ -214,6 +214,29 @@ const addHardBouncedRecipientsToBlacklist = async (
   );
 };
 
+const isTopicOptOut = (
+  eventItem: ConfSetEventItem,
+  event: SesStatusEvent,
+): boolean =>
+  eventItem.eventType === CapitalizedSesConfigurationSetEventType.Bounce &&
+  event.status === EmailStatus.HardBounce &&
+  eventItem.bounce.bounceSubType ===
+    CapitalizedSesBounceSubType.UnsubscribedRecipient;
+
+const blacklistHardBounce = async (
+  eventItem: ConfSetEventItem,
+  event: SesStatusEvent,
+  emailRecord: EmailStatusHistoryItem,
+): Promise<void> => {
+  if (
+    eventItem.eventType !== CapitalizedSesConfigurationSetEventType.Bounce ||
+    event.status !== EmailStatus.HardBounce ||
+    isTopicOptOut(eventItem, event)
+  )
+    return;
+  await addHardBouncedRecipientsToBlacklist(eventItem, emailRecord);
+};
+
 const reportIgnoredBounces = (
   result: StatusUpdateResult,
   event: SesStatusEvent,
@@ -375,22 +398,12 @@ export const sqsEventHandler = async (record: SQSRecord): Promise<void> => {
       );
     }
 
+    // Blacklist before saving: a saved hard bounce is then never redelivered without it.
+    await blacklistHardBounce(eventItem, event, emailRecord);
+
     const result = await updateEmailStatus(emailRecord, event);
     reportIgnoredBounces(result, event, emailRecord);
-    if (result.kind === 'duplicate') return;
-
-    if (
-      eventItem.eventType === CapitalizedSesConfigurationSetEventType.Bounce &&
-      event.status === EmailStatus.HardBounce
-    ) {
-      if (
-        eventItem.bounce.bounceSubType ===
-        CapitalizedSesBounceSubType.UnsubscribedRecipient
-      ) {
-        return;
-      }
-      await addHardBouncedRecipientsToBlacklist(eventItem, emailRecord);
-    }
+    if (result.kind === 'duplicate' || isTopicOptOut(eventItem, event)) return;
 
     if (result.kind !== 'status' && result.kind !== 'history') return;
     if (

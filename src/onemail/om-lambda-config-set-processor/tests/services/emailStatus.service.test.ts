@@ -696,3 +696,34 @@ describe('existing event processing', () => {
     },
   );
 });
+
+describe('hard bounce blacklist ordering', () => {
+  it('blacklists a hard bounce even when saving the status fails', async () => {
+    dynamoSend.mockImplementation(
+      async (command: QueryCommand | GetCommand | UpdateCommand) => {
+        if (command instanceof QueryCommand)
+          return { Items: [{ emailId: email?.emailId }] };
+        if (command instanceof GetCommand) return { Item: email };
+        throw new Error('DynamoDB unavailable');
+      },
+    );
+    await expect(
+      sqsEventHandler(
+        makeQueueRecord(
+          makeBounceEvent(
+            providerMessageId,
+            undefined,
+            undefined,
+            failureTime,
+            undefined,
+            ['a@example.com'],
+          ),
+        ),
+      ),
+    ).rejects.toThrow('DynamoDB unavailable');
+    expect(addToBlacklist).toHaveBeenCalledWith({
+      emailAddress: 'a@example.com',
+      tenantName: 'tenant-1',
+    });
+  });
+});
