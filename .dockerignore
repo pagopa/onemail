@@ -13,7 +13,7 @@
 **/dist
 **/dist-artifact
 **/.turbo
-**/tsconfig.tsbuildinfo
+**/tsconfig.build.tsbuildinfo
 **/*.zip
 
 # turbo prune output (local simulation dirs, not used in Docker build)
