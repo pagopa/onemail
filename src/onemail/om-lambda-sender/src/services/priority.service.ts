@@ -92,7 +92,15 @@ const handleHighPriority = async (
   }
   logger.debug('Email fetched from DB', { emailId });
 
-  // 3. Check max attempts before sending
+  // 3. Check if the email has already been processed
+  if (email.status !== EmailStatus.Queued) {
+    throw new PermanentEventError('Email already processed', {
+      emailId,
+      error: `Email status is ${email.status}`,
+    });
+  }
+
+  // 4. Check max attempts before sending
   await checkIfMaxInternalAttemptsReached(currentAttempt, EmailPriority.HIGH, [
     email,
   ]);
@@ -102,7 +110,7 @@ const handleHighPriority = async (
     tenantName: email.tenantName,
   };
 
-  // 4. Send the email with SES
+  // 5. Send the email with SES
   let providerMessageId: string | undefined;
   try {
     providerMessageId = await sendHighPriorityEmail(email);
@@ -147,7 +155,7 @@ const handleHighPriority = async (
     );
   }
 
-  // 5. Update the email status in DB
+  // 6. Update the email status in DB
   if (!providerMessageId) {
     await updateEmailStatus({
       emailId,

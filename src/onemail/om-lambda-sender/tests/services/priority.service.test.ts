@@ -812,6 +812,22 @@ describe('priority.service low priority SES rejection and guard clauses', () => 
 });
 
 describe('priority.service internal retry exhaustion', () => {
+  it('does not resend or reject a redelivered email that is no longer queued', async () => {
+    getEmailById.mockResolvedValue(
+      makeEmailStatusHistoryItem({ status: EmailStatus.Dispatched }),
+    );
+
+    await expect(
+      handleEmailRecordByPriority(
+        makeQueueRecord({ emailId: 'email-1' }, 6),
+        true,
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(sendHighPriorityEmail).not.toHaveBeenCalled();
+    expect(updateEmailStatus).not.toHaveBeenCalled();
+  });
+
   it('marks high priority email as rejected and publishes exhausted metric when max attempts exceeded', async () => {
     const email = makeEmailStatusHistoryItem();
     getEmailById.mockResolvedValue(email);
