@@ -1,5 +1,11 @@
 # om-lambda-sender
 
+## 1.8.5
+
+### Patch Changes
+
+- 88b80c5: Campaign subscription management
+
 ## 1.8.4
 
 ### Patch Changes

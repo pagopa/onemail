@@ -1,5 +1,11 @@
 # infra-domains-onemail-monitoring
 
+## 1.14.5
+
+### Patch Changes
+
+- dd629e7: Add infrastructure metrics and an SES account link to campaign dashboards.
+
 ## 1.14.4
 
 ### Patch Changes
