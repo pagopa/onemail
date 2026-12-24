@@ -19,6 +19,7 @@ export default {
     contactListTopicName: process.env.SES_CONTACT_LIST_TOPIC_NAME,
     sesMultiRegionEndpointId: process.env.SES_MULTI_REGION_ENDPOINT_ID,
   },
+  pocSes: readPocSesConfig(),
   sqs: {
     highPriorityQueueARN:
       process.env[SQS_QUEUE_ARN.high] ??
@@ -31,4 +32,31 @@ export default {
 
 function throwMissingRequiredEnvVar(varName: string): never {
   throw new Error(`Missing required env var: ${varName}`);
+}
+
+function readPocSesConfig() {
+  if (process.env.POC_SES_ENABLED === 'true') {
+    throw new Error(
+      'The SES fake was removed. Remove POC_SES_ENABLED and explicitly configure POC_ACCEPTED_TIMEOUT_ENABLED for real SES dry-run.',
+    );
+  }
+
+  const enabled = process.env.POC_ACCEPTED_TIMEOUT_ENABLED;
+
+  if (enabled === undefined || enabled === 'false') {
+    return undefined;
+  }
+
+  if (enabled !== 'true') {
+    throw new Error('POC_ACCEPTED_TIMEOUT_ENABLED must be true or false');
+  }
+
+  const runId = process.env.POC_RUN_ID;
+  if (!runId || !/^[a-z0-9-]{1,20}$/.test(runId)) {
+    throw new Error(
+      'POC_RUN_ID must contain 1-20 lowercase letters, digits or hyphens',
+    );
+  }
+
+  return { runId };
 }
